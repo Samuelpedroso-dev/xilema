@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XILEMA</title>
+<meta name="claude:search" content="XILEMA is a bio-inspired 3D part generator. You describe a liquid cold plate in text, a vascular channel network grows over the heat map with live physics, and the result becomes a watertight 3D model you can orbit, cut open, see in x-ray, tune for manufacturing and export as an STL for 3D printing. Light studio look with a metallic part in a 3D viewport and a control panel.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#ffffff;--panel:#f4f5f4;--line:#e3e5e3;--ink:#111413;--mute:#66706c;--acc:#0a7d68;--heat:#ff5b3a;--disp:'Inter Tight',Inter,system-ui,sans-serif}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+button,input,textarea,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{display:flex;align-items:center;gap:14px;padding:14px 22px;border-bottom:1px solid var(--line)}
+.mark{font-family:var(--disp);font-weight:700;font-size:20px;letter-spacing:.02em;display:flex;align-items:center;gap:9px}
+.mark svg{width:20px;height:20px;color:var(--acc)}
+header p{margin:0;color:var(--mute);font-size:14px}
+#status{margin-left:auto;font-size:13px;color:var(--mute);display:flex;align-items:center;gap:8px;white-space:nowrap}
+#status i{width:8px;height:8px;border-radius:50%;background:var(--acc)}
+#status.busy i{background:#e0a400;animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.3}}
+@media(max-width:700px){header p{display:none}}
+</style>
+<header>
+ <div class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M12 22V3M12 9c-3-1-5-3-6-6M12 13c3-1 5-3 6-6M12 17c-3-.5-5-2-6.5-4.5M12 19c2.6-.4 4.6-2 6-4"/></svg>XILEMA</div>
+ <p>Gerador bioinspirado de peças de troca térmica</p>
+ <div id="status"><i></i><span id="statusT">Iniciando</span></div>
+</header>
+
+<style>
+main{display:grid;grid-template-columns:minmax(0,1fr) 360px;min-height:calc(100vh - 57px)}
+@media(max-width:980px){main{grid-template-columns:minmax(0,1fr)}}
+.view{display:flex;flex-direction:column;padding:16px;gap:12px}
+.vp{position:relative;height:max(420px,calc(100vh - 230px));border-radius:18px;overflow:hidden;background:radial-gradient(120% 90% at 50% 20%,#ffffff 0%,#eceeed 55%,#dfe2e0 100%)}
+.vp canvas.gl{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.tools{position:absolute;top:12px;left:12px;right:12px;display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;pointer-events:none}
+.seg{display:flex;background:#ffffffd9;backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:12px;padding:3px;pointer-events:auto}
+.seg button{border:0;background:none;border-radius:9px;padding:7px 12px;min-height:36px;cursor:pointer;font-size:13px;color:var(--mute)}
+.seg button[aria-pressed=true]{background:var(--ink);color:#fff}
+.inset{position:absolute;left:12px;bottom:12px;width:min(240px,40%);background:#fff;border:1px solid var(--line);border-radius:12px;padding:8px;box-shadow:0 6px 24px #0000000f}
+.inset canvas{width:100%;display:block;border-radius:6px;background:#0b1a14}
+.inset small{display:flex;justify-content:space-between;font-size:12px;color:var(--mute);margin-top:6px}
+.cutbox{position:absolute;right:12px;bottom:12px;background:#ffffffd9;backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:12px;padding:8px 12px;display:none;align-items:center;gap:10px;font-size:13px}
+.cutbox.on{display:flex}
+.cutbox input{width:140px}
+.busyv{position:absolute;inset:auto 0 0 0;height:3px;background:transparent}
+.busyv i{display:block;height:100%;width:0;background:var(--acc);transition:width .25s}
+.cmd{display:flex;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:6px}
+.cmd:focus-within{border-color:var(--acc)}
+.cmd textarea{flex:1;border:0;background:none;resize:none;padding:9px 10px;font-size:16px;line-height:1.4;min-height:48px}
+.cmd textarea:focus{outline:none}
+.go{border:0;border-radius:10px;background:var(--ink);color:#fff;font-weight:600;padding:0 20px;min-height:46px;cursor:pointer}
+.go:disabled{opacity:.45;cursor:wait}
+.presets{display:flex;flex-wrap:wrap;gap:6px}
+.presets button{border:1px solid var(--line);background:#fff;border-radius:99px;padding:6px 12px;font-size:13px;color:var(--mute);cursor:pointer;min-height:34px}
+.presets button:hover{color:var(--ink);border-color:#c9cdca}
+#say{font-size:13px;color:var(--mute);min-height:20px}
+#say b{color:var(--acc);font-weight:600}
+</style>
+<main>
+<section class="view">
+ <div class="vp" id="vp">
+  <canvas class="gl" id="gl"></canvas>
+  <div class="tools">
+   <div class="seg" id="mode" role="group" aria-label="Tipo de peça"><button data-m="coletor" aria-pressed="true">Coletor orgânico</button><button data-m="placa" aria-pressed="false">Placa com canais internos</button><button data-m="vasos" aria-pressed="false">Vasos expostos</button></div>
+   <div class="seg" id="look" role="group" aria-label="Visualização"><button data-l="metal" aria-pressed="true">Metal</button><button data-l="corte" aria-pressed="false">Corte</button><button data-l="raiox" aria-pressed="false">Raio X</button></div>
+  </div>
+  <div class="inset"><canvas id="heat" width="240" height="150"></canvas><small><span>Campo térmico e rede</span><span id="insetT"></span></small></div>
+  <div class="cutbox" id="cutbox"><label for="cut">Altura do corte</label><input type="range" id="cut" min="0" max="1" step="0.01" value="0.5"></div>
+  <div class="busyv"><i id="bar"></i></div>
+ </div>
+ <form class="cmd" id="cmd"><textarea id="txt" rows="2" aria-label="Descreva a peça ou dê um comando">Placa de 100 x 60 mm, um chip de 60 W no canto superior esquerdo e outro de 40 W embaixo à direita, 0,5 L/min, equilíbrio entre temperatura e pressão</textarea><button class="go" id="go" type="submit">Gerar</button></form>
+ <div class="presets" id="presets"></div>
+ <div id="say"></div>
+</section>
+
+<style>
+aside{border-left:1px solid var(--line);padding:16px 18px 28px;display:flex;flex-direction:column;gap:18px;background:#fbfbfa}
+@media(max-width:980px){aside{border-left:0;border-top:1px solid var(--line)}}
+aside h3{font-family:var(--disp);font-weight:500;font-size:16px;margin:0 0 10px}
+.kp{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.kp .v{font-family:var(--disp);font-weight:300;font-size:30px;line-height:1}
+.kp .v small{font-size:13px;color:var(--mute);margin-left:3px;font-family:Inter,sans-serif}
+.kp .l{font-size:12px;color:var(--mute);margin-top:3px}
+.kp .hot .v{color:var(--heat)}
+.cmp{display:grid;gap:7px;margin-top:4px}
+.r{display:grid;grid-template-columns:80px minmax(0,1fr) 62px;gap:8px;align-items:center;font-size:13px}
+.b{height:8px;background:#e8ebe9;border-radius:5px;overflow:hidden}.b i{display:block;height:100%;background:#a5aca8;border-radius:5px;transition:width .5s}
+.r.me .b i{background:var(--acc)}.r .n{text-align:right;color:var(--mute)}.r.me .n{color:var(--ink);font-weight:600}
+#verdict{font-size:13px;color:var(--mute);margin-top:8px}#verdict b{color:var(--ink)}
+.sl{display:grid;gap:12px}
+.s{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;font-size:13px}
+.s output{color:var(--mute);font-variant-numeric:tabular-nums}
+.s input{grid-column:1/-1;width:100%;accent-color:var(--acc);height:26px}
+.note{font-size:12px;color:var(--mute);margin:8px 0 0}
+.mats{display:flex;gap:8px}
+.mats button{width:36px;height:36px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px var(--line);cursor:pointer}
+.mats button[aria-pressed=true]{box-shadow:0 0 0 2px var(--ink)}
+.stats{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;font-size:13px}
+.stats span:nth-child(odd){color:var(--mute)}
+.stats span:nth-child(even){text-align:right;font-variant-numeric:tabular-nums}
+.ok{color:var(--acc);font-weight:600}
+.btns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.btn{border:1px solid var(--line);background:#fff;border-radius:11px;min-height:44px;padding:0 12px;cursor:pointer;font-weight:500}
+.btn:hover{border-color:#c9cdca}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+.btn:disabled{opacity:.45;cursor:wait}
+.chips{display:flex;flex-wrap:wrap;gap:6px}.chips span{font-size:12px;padding:4px 9px;border-radius:99px;background:#eceeed}
+</style>
+<aside>
+ <div>
+  <h3 id="kTitle">Desempenho medido</h3>
+  <div class="kp">
+   <div class="hot"><div class="v" id="kT">–</div><div class="l">pico acima da entrada</div></div>
+   <div><div class="v" id="kP">–</div><div class="l">queda de pressão</div></div>
+  </div>
+  <div class="cmp" id="cmp" style="margin-top:14px"></div>
+  <div id="verdict"></div>
+ </div>
+ <div><h3>Especificação</h3><div class="chips" id="chips"></div></div>
+ <div>
+  <h3>Fabricação</h3>
+  <div class="sl" id="sliders"></div>
+  <p class="note">Estes ajustes mudam a peça impressa, não o desempenho. Canal de 2 mm de altura, como na simulação.</p>
+ </div>
+ <div>
+  <h3>Material</h3>
+  <div class="mats" id="mats"></div>
+ </div>
+ <div>
+  <h3>Modelo para impressão</h3>
+  <div class="stats" id="stats"></div>
+  <div class="btns" style="margin-top:12px"><button class="btn" id="evolve" type="button">Evoluir mais</button><button class="btn pri" id="stl" type="button">Baixar STL</button></div>
+  <p class="note" id="stlNote"></p>
+ </div>
+ <p class="note" id="modelNote"></p>
+</aside>
+</main>
+
+<script id="engine-src" type="text/plain">/*ENGINE*/</script>
+<script id="geo-src" type="text/plain">/*GEO*/</script>
+<script src="/*THREE*/"></script>
+<script src="/*ORBIT*/"></script>
+<script src="/*ROOMENV*/"></script>
+<script>
+{
+const WEIGHTS = /*WEIGHTS*/;
+const RESULTS = /*RESULTS*/;
+const ENGINE = document.getElementById('engine-src').textContent, GEO = document.getElementById('geo-src').textContent;
+new Function(ENGINE)(); new Function(GEO)();
+const X = window.XILEMA, G = window.XILEMA_GEO;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = (v, d = 1) => Number(v).toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
+const status = (t, busy) => { $('statusT').textContent = t; $('status').className = busy ? 'busy' : ''; };
+
+// ---------- workers ----------
+const PHYS_SRC = ENGINE + `
+const X = self.XILEMA;
+const pack = (S, m, it, extra) => ({ it, w: Float32Array.from(S.w), Ts: Float32Array.from(S.Ts), q: Float32Array.from(S.q), m, ...extra });
+onmessage = ev => {
+  const d = ev.data, C = X.buildCase(d.spec, 48), lam = d.spec.lambda;
+  if (d.type === 'grow') {
+    const g = new X.Grower(C, d.genome, lam, 7, 30);
+    for (let k = 0; k < 30; k++) { g.step(); if (k % 2) postMessage({ type: 'frame', job: d.job, f: (k + 1) / 30, ...pack(g.S, null, k) }); }
+    g.finalize();
+    // one short generation of refinement around the designer's choice (the configuration measured on held-out plates)
+    let n = 0;
+    const r = X.optimize(C, lam, { pop: 8, gens: 1, iters: 30, start: d.genome, sigma: 0.1, seed: 5,
+      log: { push: () => { n++; postMessage({ type: 'prog', job: d.job, f: 0.5 + 0.45 * n / 9, n }); } } });
+    postMessage({ type: 'done', job: d.job, genome: r.g, ...pack(r.S, r.m, 30) });
+    for (const k of ['par', 'serp']) { const b = X.bestBaseline(C, k, lam); postMessage({ type: 'base', job: d.job, kind: k, n: b.n, m: b.m }); }
+  } else if (d.type === 'evolve') {
+    const log = []; let n = 0;
+    const r = X.optimize(C, lam, { pop: 8, gens: 3, iters: 30, start: d.start, sigma: 0.12, seed: d.seed,
+      log: { push: () => { n++; postMessage({ type: 'prog', job: d.job, f: n / 25 }); } } });
+    postMessage({ type: 'done', job: d.job, genome: r.g, ...pack(r.S, r.m, 30) });
+  }
+};`;
+const MESH_SRC = ENGINE + GEO + `
+onmessage = ev => {
+  const d = ev.data, C = self.XILEMA.buildCase(d.spec, 48);
+  const m = self.XILEMA_GEO.buildClean(C, d.w, d.opts);
+  postMessage({ job: d.job, positions: m.positions, indices: m.indices, quality: m.quality, volume: m.volume_mm3, bounds: m.bounds }, [m.positions.buffer, m.indices.buffer]);
+};`;
+const urlP = URL.createObjectURL(new Blob([PHYS_SRC], { type: 'text/javascript' })), urlM = URL.createObjectURL(new Blob([MESH_SRC], { type: 'text/javascript' }));
+let wP = null, wM = null, jobP = 0, jobM = 0;
+
+// ---------- state ----------
+const DEFAULT = { W: 0.1, H: 0.06, sources: [{ x: .25, y: .3, w: .2, h: .25, P: 60 }, { x: .7, y: .7, w: .15, h: .2, P: 40 }], inlet: .5, outlet: .5, flowLpm: .5, lambda: .3, phi: .18 };
+let spec, C, genome, live = null, bio = null; const base = { par: null, serp: null };
+let mode = 'coletor', look = 'metal', mat = 'titanio', lastMesh = null;
+const MATS = { aluminio: { c: 0xd9dcdf, r: 0.32, m: 1, rho: 2.68, n: 'Alumínio AlSi10Mg', sw: '#d4d8db' }, cobre: { c: 0xd98b5f, r: 0.28, m: 1, rho: 8.9, n: 'Cobre CuCrZr', sw: '#c98055' },
+  titanio: { c: 0x9fa3a8, r: 0.38, m: 1, rho: 4.43, n: 'Titânio Ti64', sw: '#8f9499' }, resina: { c: 0xf2f2ef, r: 0.55, m: 0, rho: 1.15, n: 'Resina SLA', sw: '#f4f4f1' } };
+const SL = [
+  ['wall', 'Parede', 0.6, 2.5, 0.1, 1.2, 'mm'], ['blend', 'União orgânica', 0, 3, 0.1, 0.8, 'mm'], ['smooth', 'Suavização das curvas', 0, 5, 1, 3, 'passos'],
+  ['portLen', 'Comprimento das portas', 4, 25, 1, 10, 'mm'], ['corner', 'Raio das bordas', 0.3, 2.5, 0.1, 1.5, 'mm'], ['lift', 'Altura do coletor', 4, 25, 1, 12, 'mm'], ['base', 'Base dos vasos', 0, 3, 0.1, 1, 'mm'], ['voxel', 'Resolução do voxel', 0.25, 0.7, 0.05, 0.4, 'mm']];
+const geo = Object.fromEntries(SL.map(s => [s[0], s[5]]));
+
+// ---------- text ----------
+const NUM = { um: 1, uma: 1, dois: 2, duas: 2, 'três': 3, tres: 3, quatro: 4, cinco: 5 };
+const nnum = s => s == null ? NaN : (NUM[s.toLowerCase()] ?? parseFloat(String(s).replace(',', '.')));
+function place(t) { let x = 0.5, y = 0.5; if (/esquerd/.test(t)) x = 0.2; if (/direit/.test(t)) x = 0.8; if (/superior|em cima|topo|acima|alto/.test(t)) y = 0.22; if (/inferior|embaixo|em baixo|abaixo|base/.test(t)) y = 0.78; return { x, y }; }
+function localParse(text, cur) {
+  const t = text.toLowerCase(), s = JSON.parse(JSON.stringify(cur || DEFAULT)), changed = [];
+  const dim = t.match(/(\d+(?:[.,]\d+)?)\s*(mm|cm)?\s*(?:x|×|por)\s*(\d+(?:[.,]\d+)?)\s*(mm|cm)?/);
+  if (dim) { const u = (dim[2] || dim[4]) === 'cm' ? 0.01 : 0.001; s.W = nnum(dim[1]) * u; s.H = nnum(dim[3]) * u; changed.push('dimensões'); }
+  const tt = t.replace(/(\d),(\d)/g, '$1.$2');
+  const NOUN = '(?:chips?|fontes?|componentes?|transistores?|igbts?|mosfets?|c[ée]lulas?|processadores?|cpus?|gpus?|leds?|m[óo]dulos?|diodos?)';
+  const src = [];
+  for (const p of tt.split(/,|;|\. | e (?=um |uma |dois |duas |três |tres |quatro |cinco |outr)/)) {
+    const pw = p.match(/(\d+(?:\.\d+)?)\s*w\b/); if (!pw) continue;
+    const cm = p.match(new RegExp('\\b(um|uma|dois|duas|três|tres|quatro|cinco|\\d+)\\s+' + NOUN));
+    const n = Math.max(1, Math.min(5, cm ? nnum(cm[1]) : 1)), P = nnum(pw[1]), at = place(p);
+    for (let k = 0; k < n; k++) { const off = n > 1 ? (k - (n - 1) / 2) * Math.min(0.22, 0.7 / n) : 0; src.push({ x: Math.min(.88, Math.max(.12, at.x + off)), y: at.y, w: n > 2 ? .14 : .2, h: .24, P }); }
+  }
+  if (src.length) { s.sources = src; changed.push('fontes de calor'); }
+  const fl = tt.match(/(\d+(?:\.\d+)?)\s*(l\/min|lpm|litros?)/); if (fl) { s.flowLpm = nnum(fl[1]); changed.push('vazão'); }
+  if (/mais (fluxo|vaz)/.test(t)) { s.flowLpm *= 1.5; changed.push('vazão'); } if (/menos (fluxo|vaz)/.test(t)) { s.flowLpm /= 1.5; changed.push('vazão'); }
+  const ph = t.match(/(\d+(?:[.,]\d+)?)\s*%/); if (ph && /canal|canais|área|volume/.test(t)) { s.phi = nnum(ph[1]) / 100; changed.push('área de canais'); }
+  if (/(prior|foco|mínim|menor|baixa).{0,25}press|press.{0,20}(baixa|mínima|menor)/.test(t)) { s.lambda = 3; changed.push('prioridade'); }
+  else if (/(prior|foco|mínim|menor).{0,25}temperat|temperat.{0,20}(mínima|menor|baixa)|mais fri/.test(t)) { s.lambda = 0.05; changed.push('prioridade'); }
+  else if (/equil/.test(t)) { s.lambda = 0.3; changed.push('prioridade'); }
+  const port = word => { const m = t.match(new RegExp(word + '[^,.;]{0,30}')); if (!m) return null; const q = m[0].split(/ e |sa[íi]da|entrada/).filter(Boolean)[0] || '';
+    if (/cima|topo|superior|alto/.test(q)) return 0.12; if (/baixo|inferior|base/.test(q)) return 0.88; if (/meio|centro/.test(q)) return 0.5; return null; };
+  const pi = port('entrada'), po = port('saída') ?? port('saida');
+  if (pi != null) { s.inlet = pi; changed.push('entrada'); } if (po != null) { s.outlet = po; changed.push('saída'); }
+  const o = {};
+  if (/vasos? expost|tubos? expost|só os vasos|so os vasos/.test(t)) o.mode = 'vasos'; if (/placa (fechada|com canais)|canais internos/.test(t)) o.mode = 'placa'; if (/coletor|ra[íi]z|org[âa]nic/.test(t)) o.mode = 'coletor';
+  if (/cobre/.test(t)) o.mat = 'cobre'; if (/alum/.test(t)) o.mat = 'aluminio'; if (/tit[âa]n/.test(t)) o.mat = 'titanio'; if (/resina/.test(t)) o.mat = 'resina';
+  if (/corte|cortad|por dentro/.test(t)) o.look = 'corte'; if (/raio.?x|transparen/.test(t)) o.look = 'raiox';
+  const pw2 = t.match(/parede[^0-9]{0,12}(\d+(?:[.,]\d+)?)/); if (pw2) o.wall = nnum(pw2[1]);
+  if (/mais org[âa]nic/.test(t)) o.blend = Math.min(3, geo.blend + 0.8);
+  const action = /evolu|otimiz|refin/.test(t) ? 'evolve' : changed.length ? 'grow' : 'none';
+  return { spec: clampSpec(s), action, ui: o, reply: changed.length ? 'Li ' + changed.join(', ') + '.' : (Object.keys(o).length ? 'Ajustei a peça.' : '') };
+}
+function clampSpec(s) {
+  const c = (v, a, b, d) => Number.isFinite(+v) ? Math.min(b, Math.max(a, +v)) : d;
+  s.W = c(s.W, .03, .3, .1); s.H = c(s.H, .4 * s.W, 1.2 * s.W, .6 * s.W);
+  s.sources = (Array.isArray(s.sources) ? s.sources : []).slice(0, 6).map(q => ({ x: c(q.x, .06, .94, .5), y: c(q.y, .06, .94, .5), w: c(q.w, .06, .6, .2), h: c(q.h, .06, .6, .2), P: c(q.P, 1, 400, 50) }));
+  if (!s.sources.length) s.sources = [{ x: .5, y: .5, w: .2, h: .2, P: 50 }];
+  s.inlet = c(s.inlet, .05, .95, .5); s.outlet = c(s.outlet, .05, .95, .5); s.flowLpm = c(s.flowLpm, .1, 3, .5); s.lambda = c(s.lambda, .02, 5, .3); s.phi = c(s.phi, .08, .3, .18);
+  return s;
+}
+let sample = null;
+const PROMPT = (cur, ui, text) => `Você controla o XILEMA, um gerador de placas frias de resfriamento líquido impressas em 3D. Vista de cima, o líquido entra pela borda ESQUERDA e sai pela DIREITA.
+Converta o pedido em português numa especificação nova partindo da atual. Pode ser uma descrição completa ou um ajuste ("mais vazão", "entrada em cima", "priorize pressão", "faça em cobre", "mostre cortado", "parede de 1,5 mm", "vasos expostos").
+Especificação física atual ${JSON.stringify(cur)}
+Ajustes de peça atuais ${JSON.stringify(ui)}
+Campos físicos. W e H em metros (0.03 a 0.3, H entre 0.4*W e 1.2*W). sources lista de fontes de calor com x e y do centro em fração (0 esquerda ou topo, 1 direita ou base), w e h em fração (0.06 a 0.6) e P em watts. inlet e outlet posição vertical das portas em fração (0 topo, 1 base). flowLpm vazão em L/min (0.1 a 3). lambda peso da pressão, 0.05 prioriza temperatura, 0.3 equilibra, 3 prioriza baixa pressão. phi fração da placa ocupada por canais (0.08 a 0.3).
+Campos de peça em "ui", inclua só os que mudarem. mode "placa", "vasos" ou "coletor" (vasos de maior vazão sobem acima da placa como raízes). mat "aluminio", "cobre", "titanio" ou "resina". look "metal", "corte" ou "raiox". wall 0.6 a 2.5 mm. blend 0 a 3 mm (união orgânica). lift 4 a 25 mm (altura do coletor). smooth 0 a 5. portLen 4 a 25 mm. corner 0.3 a 2.5 mm. base 0 a 3 mm.
+action "grow" se a física mudou, "evolve" se pedirem otimizar ou evoluir, "none" se só a peça ou a vista mudou.
+reply uma frase curta em português dizendo o que você fez, sem travessões e sem dois pontos.
+Pedido """${text}"""
+Responda só com JSON {"spec":{...},"ui":{...},"action":"...","reply":"..."}.`;
+async function interpret(text) {
+  if (sample) {
+    try { const r = await sample.json(PROMPT(spec, { mode, mat, look, ...geo }, text), { modelTier: 'quick' });
+      if (r && r.spec) return { spec: clampSpec(r.spec), ui: r.ui || {}, action: r.action || 'grow', reply: r.reply || '', by: 'claude' };
+    } catch (e) { if (e && e.code === 'not_granted') sample = null; }
+  }
+  return { ...localParse(text, spec), by: 'local' };
+}
+
+// ---------- run ----------
+function grow(newSpec, evolve) {
+  spec = newSpec; C = X.buildCase(spec, 48); live = null; bio = null; base.par = base.serp = null;
+  if (!evolve || !genome) genome = X.design(WEIGHTS, spec).genome;
+  renderSpec(); renderPerf();
+  if (wP) wP.terminate(); wP = new Worker(urlP); wP.onmessage = onPhys; const j = ++jobP;
+  $('go').disabled = $('evolve').disabled = true; status(evolve ? 'Evoluindo a rede' : 'Crescendo a rede', true);
+  if (evolve) wP.postMessage({ type: 'evolve', spec, start: genome, seed: Date.now() % 1e6, job: j });
+  else wP.postMessage({ type: 'grow', spec, genome, job: j });
+}
+function onPhys(ev) {
+  const d = ev.data; if (d.job !== jobP) return;
+  if (d.type === 'frame') { live = d; bar(d.f * 0.5); }
+  else if (d.type === 'prog') { bar(d.f); if (d.n) status(`Refinando, ${d.n} de 9 crescimentos`, true); }
+  else if (d.type === 'done') { if (d.genome) genome = d.genome; bio = d; live = null; renderPerf(); $('go').disabled = $('evolve').disabled = false; mesh(); }
+  else if (d.type === 'base') { base[d.kind] = d; renderPerf(); }
+}
+let meshT = 0;
+function mesh(delay) {
+  if (!bio) return; clearTimeout(meshT);
+  meshT = setTimeout(() => {
+    if (wM) wM.terminate(); wM = new Worker(urlM); const j = ++jobM;
+    status('Gerando o sólido 3D', true); bar(0.6); $('stl').disabled = true;
+    wM.onmessage = ev => { if (ev.data.job !== jobM) return; showMesh(ev.data); bar(1); status('Pronto'); $('stl').disabled = false; setTimeout(() => bar(0), 600); };
+    wM.postMessage({ spec, w: bio.w, opts: { mode, ...geo, q: bio.q }, job: j });
+  }, delay || 0);
+}
+const bar = f => { $('bar').style.width = (f * 100).toFixed(0) + '%'; };
+
+// ---------- panel ----------
+function renderSpec() {
+  const P = spec.sources.reduce((a, s) => a + s.P, 0), pos = v => v < .33 ? 'em cima' : v > .66 ? 'embaixo' : 'no meio';
+  const pr = spec.lambda < .15 ? 'prioriza temperatura' : spec.lambda > 1.5 ? 'prioriza baixa pressão' : 'equilíbrio';
+  $('chips').innerHTML = [`${fmt(spec.W * 1000, 0)} × ${fmt(spec.H * 1000, 0)} mm`, `${spec.sources.length} fonte${spec.sources.length > 1 ? 's' : ''} somando ${fmt(P, 0)} W`, `${fmt(spec.flowLpm, 2)} L/min`, `entrada ${pos(spec.inlet)}`, `saída ${pos(spec.outlet)}`, pr, `${fmt(spec.phi * 100, 0)}% de canais`].map(s => `<span>${esc(s)}</span>`).join('');
+}
+function renderPerf() {
+  const m = bio && bio.m;
+  $('kT').innerHTML = m ? fmt(m.Tmax) + '<small>°C</small>' : '–'; $('kP').innerHTML = m ? fmt(m.dpkPa, 2) + '<small>kPa</small>' : '–';
+  const rows = [['XILEMA', m], ['Paralelos', base.par && base.par.m], ['Serpentina', base.serp && base.serp.m]];
+  const mx = Math.max(1, ...rows.map(r => r[1] ? r[1].Tmax : 0));
+  $('cmp').innerHTML = rows.map(([n, v], i) => `<div class="r ${i ? '' : 'me'}"><span>${n}</span><div class="b"><i style="width:${v ? (v.Tmax / mx * 100).toFixed(1) : 0}%"></i></div><span class="n">${v ? fmt(v.Tmax) + ' °C' : '…'}</span></div>`).join('');
+  const best = [base.par, base.serp].filter(b => b && b.m).sort((a, b) => a.m.J - b.m.J)[0];
+  if (m && best && base.par && base.serp) {
+    const dT = (1 - m.Tmax / best.m.Tmax) * 100, dJ = (1 - m.J / best.m.J) * 100;
+    $('verdict').innerHTML = dJ >= 0 ? `Pico <b>${fmt(Math.abs(dT))}% ${dT >= 0 ? 'menor' : 'maior'}</b> e custo total <b>${fmt(dJ)}% menor</b> que o melhor convencional otimizado, mesma vazão e mesma área de canais.`
+      : `Aqui o melhor convencional ainda vence por ${fmt(-dJ)}% no custo total. Use Evoluir mais.`;
+  } else $('verdict').textContent = m ? 'Medindo os projetos convencionais…' : '';
+}
+$('sliders').innerHTML = SL.map(([k, n, a, b, s, v, u]) => `<div class="s"><label for="s_${k}">${n}</label><output id="o_${k}">${fmt(v, s < 1 ? (s < 0.1 ? 2 : 1) : 0)} ${u}</output><input type="range" id="s_${k}" min="${a}" max="${b}" step="${s}" value="${v}"></div>`).join('');
+for (const [k, , , , s, , u] of SL) $('s_' + k).oninput = e => { geo[k] = +e.target.value; $('o_' + k).textContent = fmt(geo[k], s < 1 ? (s < 0.1 ? 2 : 1) : 0) + ' ' + u; mesh(450); };
+function setSlider(k, v) { const el = $('s_' + k); if (!el) return; el.value = v; el.oninput({ target: el }); }
+$('mats').innerHTML = Object.entries(MATS).map(([k, v]) => `<button type="button" data-k="${k}" title="${esc(v.n)}" aria-label="${esc(v.n)}" aria-pressed="${k === mat}" style="background:${v.sw}"></button>`).join('');
+$('mats').onclick = e => { const b = e.target.closest('button'); if (b) setMat(b.dataset.k); };
+function seg(id, attr, val) { for (const b of $(id).children) b.setAttribute('aria-pressed', b.dataset[attr] === val); }
+$('mode').onclick = e => { const b = e.target.closest('button'); if (b) setMode(b.dataset.m); };
+$('look').onclick = e => { const b = e.target.closest('button'); if (b) setLook(b.dataset.l); };
+function setMode(m) { if (m === mode) return; mode = m; seg('mode', 'm', m); mesh(); }
+function setLook(l) { look = l; seg('look', 'l', l); $('cutbox').classList.toggle('on', l === 'corte'); applyLook(); }
+function setMat(k) { mat = k; for (const b of $('mats').children) b.setAttribute('aria-pressed', b.dataset.k === k); applyLook(); renderStats(); }
+function renderStats() {
+  if (!lastMesh) return; const q = lastMesh.quality, M = MATS[mat];
+  $('stats').innerHTML = [['Dimensões', `${fmt(lastMesh.bounds.W + 2 * lastMesh.bounds.portLen, 0)} × ${fmt(lastMesh.bounds.H, 0)} × ${fmt(lastMesh.bounds.T, 1)} mm`], ['Triângulos', q.triangles.toLocaleString('pt-BR')],
+    ['Volume de material', fmt(lastMesh.volume / 1000, 1) + ' cm³'], ['Massa em ' + M.n, fmt(lastMesh.volume / 1000 * M.rho, 0) + ' g'],
+    ['Malha fechada', q.nonManifoldOrOpen === 0 ? '<span class="ok">sim, 2-manifold</span>' : `${q.nonManifoldOrOpen} arestas a reparar`]].map(([a, b]) => `<span>${a}</span><span>${b}</span>`).join('');
+}
+
+// ---------- 3D ----------
+const glc = $('gl'), renderer = new THREE.WebGLRenderer({ canvas: glc, antialias: true, alpha: true, preserveDrawingBuffer: true }); renderer.setClearColor(0x000000, 0);
+renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1)); renderer.outputEncoding = THREE.sRGBEncoding; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.localClippingEnabled = true;
+const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer); scene.environment = pmrem.fromScene(new THREE.RoomEnvironment(), 0.03).texture;
+const cam = new THREE.PerspectiveCamera(32, 1, 1, 5000); cam.position.set(90, 120, 170);
+const ctl = new THREE.OrbitControls(cam, glc); ctl.enableDamping = true; ctl.autoRotate = true; ctl.autoRotateSpeed = 0.6;
+glc.addEventListener('pointerdown', () => { ctl.autoRotate = false; });
+const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(60, 160, 80); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -140, right: 140, top: 140, bottom: -140, near: 1, far: 500 }); scene.add(sun, new THREE.HemisphereLight(0xffffff, 0xdfe2e0, 0.35));
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(1200, 1200), new THREE.ShadowMaterial({ opacity: 0.16 })); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+const holder = new THREE.Group(); holder.rotation.x = -Math.PI / 2; scene.add(holder);
+const clip = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);
+const front = new THREE.MeshStandardMaterial({ color: MATS.aluminio.c, metalness: 1, roughness: .32 });
+const back = new THREE.MeshStandardMaterial({ color: 0x2c3230, metalness: 0.2, roughness: 0.7, side: THREE.BackSide });
+const xray = new THREE.MeshBasicMaterial({ color: 0x0a7d68, transparent: true, opacity: 0.09, depthWrite: false, side: THREE.DoubleSide, blending: THREE.NormalBlending });
+let meshF = null, meshB = null, edges = null, partH = 5;
+function showMesh(d) {
+  lastMesh = d;
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(d.positions, 3)); g.setIndex(new THREE.BufferAttribute(d.indices, 1)); g.computeVertexNormals();
+  g.translate(-(d.bounds.W) / 2, -(d.bounds.H) / 2, 0);
+  for (const m of [meshF, meshB]) if (m) { holder.remove(m); m.geometry.dispose(); }
+  meshF = new THREE.Mesh(g, front); meshB = new THREE.Mesh(g, back); meshF.castShadow = true;
+  holder.add(meshF, meshB);
+  g.computeBoundingBox(); partH = g.boundingBox.max.z;
+  const zmin = g.boundingBox.min.z; holder.position.y = -zmin;
+  holder.updateMatrixWorld(true);
+  if (showMesh.framed !== mode + spec.W + spec.H) { const bs = new THREE.Box3().setFromObject(meshF).getBoundingSphere(new THREE.Sphere()); const dist = bs.radius / Math.sin(THREE.MathUtils.degToRad(cam.fov / 2)) * 0.78;
+    const dir = new THREE.Vector3(0.48, 0.62, 0.62).normalize(); ctl.target.copy(bs.center); cam.position.copy(bs.center).addScaledVector(dir, dist); showMesh.framed = mode + spec.W + spec.H; }
+  applyLook(); renderStats();
+}
+function applyLook() {
+  const M = MATS[mat]; front.color.setHex(M.c); front.metalness = M.m; front.roughness = M.r;
+  const cutOn = look === 'corte', xr = look === 'raiox';
+  clip.constant = worldCut(+$('cut').value);
+  front.clippingPlanes = back.clippingPlanes = cutOn ? [clip] : [];
+  front.needsUpdate = back.needsUpdate = true;
+  if (meshF) { meshF.material = xr ? xray : front; meshB.visible = cutOn; meshF.castShadow = !xr; }
+}
+function worldCut(f) { if (!meshF) return 0; const bb = new THREE.Box3().setFromObject(meshF); return bb.min.y + (bb.max.y - bb.min.y) * f; }
+$('cut').oninput = () => { clip.constant = worldCut(+$('cut').value); };
+function size() { const r = glc.getBoundingClientRect(); renderer.setSize(r.width, r.height, false); cam.aspect = r.width / r.height; cam.updateProjectionMatrix(); }
+const ro = new ResizeObserver(size); ro.observe(glc);
+(function loop() { requestAnimationFrame(loop); ctl.update(); renderer.render(scene, cam); drawInset(); })();
+
+// ---------- 2D inset ----------
+const hc = $('heat'), hx = hc.getContext('2d'), off = document.createElement('canvas'), ox = off.getContext('2d');
+const STOPS = [[0, [11, 26, 20]], [0.3, [19, 74, 61]], [0.6, [201, 138, 46]], [0.82, [255, 91, 58]], [1, [255, 231, 218]]], LUT = new Uint8Array(768);
+for (let i = 0; i < 256; i++) { const t = i / 255; let k = 0; while (k < 3 && t > STOPS[k + 1][0]) k++; const [a, ca] = STOPS[k], [b, cb] = STOPS[k + 1], f = (t - a) / (b - a); for (let c = 0; c < 3; c++) LUT[i * 3 + c] = ca[c] + (cb[c] - ca[c]) * f; }
+function drawInset() {
+  const d = live || bio; if (!C || !d) return;
+  const W = hc.width, H = hc.height; hx.fillStyle = '#0b1a14'; hx.fillRect(0, 0, W, H);
+  const cell = Math.min(W / C.nx, H / C.ny), x0 = (W - cell * C.nx) / 2, y0 = (H - cell * C.ny) / 2;
+  let mx = 0; for (const v of d.Ts) mx = Math.max(mx, v);
+  off.width = C.nx; off.height = C.ny; const img = ox.createImageData(C.nx, C.ny);
+  for (let i = 0; i < C.N; i++) { const k = Math.min(255, Math.max(0, Math.round(d.Ts[i] / (mx || 1) * 255))) * 3; img.data[4 * i] = LUT[k]; img.data[4 * i + 1] = LUT[k + 1]; img.data[4 * i + 2] = LUT[k + 2]; img.data[4 * i + 3] = 255; }
+  ox.putImageData(img, 0, 0); hx.imageSmoothingEnabled = true; hx.drawImage(off, x0, y0, cell * C.nx, cell * C.ny);
+  hx.strokeStyle = 'rgba(201,251,233,.92)'; hx.lineCap = 'round';
+  for (let e = 0; e < C.E; e++) { const w = d.w[e]; if (w <= 0) continue; const a = C.eA[e], b = C.eB[e];
+    hx.lineWidth = Math.max(0.7, cell * 0.8 * w / C.wmax); hx.beginPath(); hx.moveTo(x0 + (a % C.nx + .5) * cell, y0 + ((a / C.nx | 0) + .5) * cell); hx.lineTo(x0 + (b % C.nx + .5) * cell, y0 + ((b / C.nx | 0) + .5) * cell); hx.stroke(); }
+  $('insetT').textContent = live ? `crescendo ${live.it + 1}/30` : `pico ${fmt(mx)} °C`;
+}
+
+// ---------- input ----------
+const PRESETS = [['Inversor de motor', 'Placa de 140 x 90 mm com três IGBTs de 80 W enfileirados no meio, 1,2 L/min, priorize temperatura'],
+  ['Pacote de bateria', 'Placa 120 x 100 mm, quatro células de 25 W embaixo, entrada embaixo e saída em cima, prioridade baixa pressão'],
+  ['Processador no canto', 'Placa 80 x 60 mm com um processador de 150 W no canto superior direito, 0,8 L/min'],
+  ['Em cobre, cortada', 'faça em cobre e mostre cortado'], ['Coletor orgânico', 'coletor orgânico em titânio'], ['Mais vazão', 'mais vazão']];
+$('presets').innerHTML = PRESETS.map(([n], i) => `<button type="button" data-i="${i}">${esc(n)}</button>`).join('');
+$('presets').onclick = e => { const b = e.target.closest('button'); if (!b) return; $('txt').value = PRESETS[b.dataset.i][1]; submit(); };
+$('cmd').onsubmit = e => { e.preventDefault(); submit(); };
+$('txt').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } };
+async function submit() {
+  const text = $('txt').value.trim(); if (!text) return; $('go').disabled = true; $('say').textContent = 'Lendo o pedido…';
+  const r = await interpret(text);
+  $('say').innerHTML = `<b>${r.by === 'claude' ? 'Claude' : 'Leitor local'}</b> ` + esc(r.reply || 'Especificação atualizada.');
+  const u = r.ui || {}; let remesh = false;
+  if (u.mat && MATS[u.mat]) setMat(u.mat); if (u.look) setLook(u.look);
+  for (const k of Object.keys(geo)) if (u[k] != null && Number.isFinite(+u[k])) { setSlider(k, +u[k]); remesh = true; }
+  if (u.mode === 'placa' || u.mode === 'vasos' || u.mode === 'coletor') { if (u.mode !== mode) { mode = u.mode; seg('mode', 'm', mode); remesh = true; } }
+  if (r.action === 'grow') grow(r.spec); else if (r.action === 'evolve') grow(r.spec, true); else { $('go').disabled = false; if (remesh) mesh(); }
+}
+$('evolve').onclick = () => spec && grow(spec, true);
+let downloads = null;
+$('stl').onclick = async () => {
+  if (!lastMesh) return;
+  const name = `xilema_${mode}_${Math.round(spec.W * 1000)}x${Math.round(spec.H * 1000)}mm.stl`;
+  const data = new Blob([G.stl({ positions: lastMesh.positions, indices: lastMesh.indices })]);
+  if (!downloads) {
+    try { const a = document.createElement('a'); a.href = URL.createObjectURL(data); a.download = name; document.body.appendChild(a); a.click(); a.remove(); $('stlNote').textContent = 'STL baixado, em milímetros.'; }
+    catch (e) { $('stlNote').textContent = 'Não foi possível baixar aqui.'; }
+    return;
+  }
+  try { await downloads.save({ filename: name, data }); $('stlNote').textContent = 'STL salvo, em milímetros.'; }
+  catch (e) { $('stlNote').textContent = e && e.code === 'declined' ? 'Download cancelado.' : 'Não foi possível salvar aqui.'; }
+};
+const S = RESULTS && RESULTS.summary;
+if (S) $('modelNote').textContent = `Projetista treinado com ${S.model.trainRows.toLocaleString('pt-BR')} crescimentos simulados de ${S.model.trainPlates} placas. Em ${S.nTest} placas de teste nunca vistas, o projetista com uma geração de refino venceu o melhor projeto convencional otimizado em ${fmt(S.refined.winPct, 0)}% delas, com mediana de ${fmt(S.refined.dTmaxMed, 0)}% menos pico térmico, igualando a busca evolutiva completa com 9 crescimentos em vez de 41.`;
+try { if (window.claude && window.claude.use) { window.claude.use('sample').then(s => { sample = s; }).catch(() => {}); window.claude.use('downloads').then(d => { downloads = d; }).catch(() => {}); } } catch (e) {}
+grow(DEFAULT);
+}
+</script>
+</body>
+</html>
