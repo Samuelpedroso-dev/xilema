@@ -125,6 +125,10 @@ aside details[open] summary::after{transform:rotate(45deg)}
 .ok{color:var(--acc);font-weight:600}
 .btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
 .btn{border:1px solid var(--line);background:#eceeeb;border-radius:11px;min-height:42px;padding:0 12px;cursor:pointer;font-weight:500}
+.gal{display:grid;gap:8px}
+.gal button{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;text-align:left;border:1px solid var(--line);background:#eceeeb;border-radius:11px;padding:10px 12px;cursor:pointer}
+.gal button:hover,.gal button.on{border-color:var(--acc)}.gal b{font-family:var(--disp);font-weight:500;font-size:14px}
+.gal small{grid-column:1/-1;color:var(--mute);font-size:12px}.gal em{font-style:normal;font-size:12px;color:var(--acc);font-weight:600}
 .btn:hover{border-color:#c9cdca}.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}.btn:disabled{opacity:.45;cursor:wait}
 </style>
 <aside>
@@ -139,6 +143,10 @@ aside details[open] summary::after{transform:rotate(45deg)}
   <div class="btns"><button class="btn" id="evolve" type="button">Evoluir mais</button><button class="btn pri" id="stl" type="button">Baixar STL</button></div>
   <p class="note" id="stlNote"></p>
  </div></details>
+ <details id="galDet"><summary>Galeria em alta resolução<span id="sumGal"></span></summary><div class="sec">
+  <div class="gal" id="gal"></div>
+  <p class="note">Peças geradas pelo motor Python com PicoGK, em voxels de até 0,15 mm. Aqui aparece uma prévia leve; o STL completo sai do comando mostrado em cada peça.</p>
+ </div></details>
  <details><summary>Sobre o modelo</summary><div class="sec"><p class="note" id="modelNote" style="margin:0"></p></div></details>
 </aside>
 </main>
@@ -149,6 +157,7 @@ aside details[open] summary::after{transform:rotate(45deg)}
 <script src="/*ORBIT*/"></script>
 <script src="/*FFLATE*/"></script>
 <script src="/*EXR*/"></script>
+<script src="/*GLTF*/"></script>
 <script>
 {
 const WEIGHTS = /*WEIGHTS*/;
@@ -185,10 +194,27 @@ onmessage = ev => {
   }
 };`;
 const MESH_SRC = ENGINE + GEO + `
+// Taubin smoothing, low pass without shrinking, so the voxel steps melt into a cast metal surface
+function taubin(P, I, it) {
+  const n = P.length / 3, deg = new Uint32Array(n + 1);
+  for (let k = 0; k < I.length; k++) deg[I[k] + 1] += 2;
+  for (let i = 0; i < n; i++) deg[i + 1] += deg[i];
+  const adj = new Uint32Array(deg[n]), fill = deg.slice(0, n);
+  for (let k = 0; k < I.length; k += 3) { const a = I[k], b = I[k + 1], c = I[k + 2];
+    adj[fill[a]++] = b; adj[fill[a]++] = c; adj[fill[b]++] = a; adj[fill[b]++] = c; adj[fill[c]++] = a; adj[fill[c]++] = b; }
+  const T = new Float32Array(P.length);
+  for (let s = 0; s < it * 2; s++) { const f = s % 2 ? -0.53 : 0.5;
+    for (let i = 0; i < n; i++) { const a0 = deg[i], a1 = deg[i + 1], m = a1 - a0; let x = 0, y = 0, z = 0;
+      if (!m) { T[3 * i] = P[3 * i]; T[3 * i + 1] = P[3 * i + 1]; T[3 * i + 2] = P[3 * i + 2]; continue; }
+      for (let k = a0; k < a1; k++) { const j = adj[k] * 3; x += P[j]; y += P[j + 1]; z += P[j + 2]; }
+      T[3 * i] = P[3 * i] + f * (x / m - P[3 * i]); T[3 * i + 1] = P[3 * i + 1] + f * (y / m - P[3 * i + 1]); T[3 * i + 2] = P[3 * i + 2] + f * (z / m - P[3 * i + 2]); }
+    P.set(T); }
+}
 onmessage = ev => {
   const d = ev.data, C = self.XILEMA.buildCase(d.spec, 48), G = self.XILEMA_GEO;
   const o = Object.assign({}, d.opts); if (d.spec.rocket) o.wrap = { profile: G.nozzleProfile(d.spec.rocket) };
   const m = G.buildClean(C, d.w, o);
+  taubin(m.positions, m.indices, 6);
   postMessage({ job: d.job, positions: m.positions, indices: m.indices, quality: m.quality, volume: m.volume_mm3, bounds: m.bounds }, [m.positions.buffer, m.indices.buffer]);
 };`;
 const urlP = URL.createObjectURL(new Blob([PHYS_SRC], { type: 'text/javascript' })), urlM = URL.createObjectURL(new Blob([MESH_SRC], { type: 'text/javascript' }));
@@ -436,7 +462,9 @@ let meshF = null, meshB = null, fade = 0;
 
 // live preview: the plate or chamber surface with its heat map, and the vessels growing on it
 const preview = new THREE.Group(); holder.add(preview);
-const heatTex = new THREE.CanvasTexture($('heat')); heatTex.encoding = THREE.sRGBEncoding;
+const liveC = document.createElement('canvas'), lx = liveC.getContext('2d'), vesC = document.createElement('canvas'), vx = vesC.getContext('2d');
+liveC.width = vesC.width = 1024; liveC.height = vesC.height = 640;
+const heatTex = new THREE.CanvasTexture(liveC); heatTex.encoding = THREE.sRGBEncoding; heatTex.anisotropy = 8;
 const surfMat = new THREE.MeshBasicMaterial({ map: heatTex, side: THREE.DoubleSide, transparent: true, opacity: 0.92 });
 const vesselMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95 });
 let surf = null, vessels = null;
@@ -447,21 +475,95 @@ function toWorld(xmm, ymm, lift) { // plate coordinates -> preview space (same f
   return [xmm - W / 2, Math.cos(th) * r, R0 + Math.sin(th) * r];
 }
 function buildPreview() {
-  for (const o of [surf, vessels]) if (o) { preview.remove(o); o.geometry.dispose(); }
+  if (surf) { preview.remove(surf); surf.geometry.dispose(); }
   const W = spec.W * 1000, H = spec.H * 1000, nu = spec.rocket ? 80 : 2, nv = spec.rocket ? 64 : 2, pos = [], uv = [], idx = [];
   for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) { const x = i / nu * W, y = j / nv * H; pos.push(...toWorld(x, y, spec.rocket ? -2.2 : 0)); uv.push(i / nu, 1 - j / nv); }
   for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = j * (nu + 1) + i; idx.push(a, a + 1, a + nu + 2, a, a + nu + 2, a + nu + 1); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
   surf = new THREE.Mesh(g, surfMat); preview.add(surf);
-  vessels = new THREE.LineSegments(new THREE.BufferGeometry(), vesselMat); preview.add(vessels);
+  vessels = new THREE.Group();
+  liveC.width = vesC.width = 1024; liveC.height = vesC.height = Math.max(256, Math.min(1024, Math.round(1024 * H / W)));
+  flow.chains = []; flow.parts = []; flow.prev = null;
   preview.visible = true; surfMat.opacity = 0.92; vesselMat.opacity = 0.95;
   holder.position.y = spec.rocket ? 0 : 0; frame(preview);
 }
+// ---------- living texture: heat field, glowing vessels and coolant particles ----------
+// The network is drawn as smooth Chaikin curves whose widths ease between growth steps, with a soft
+// additive glow, and particles run along every vessel at a speed set by its flow, in the flow direction.
+const flow = { chains: [], parts: [], prev: null, cur: null, t0: 0, q: null };
+const sprite = (() => { const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d'), g = x.createRadialGradient(16, 16, 0, 16, 16, 16);
+  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.25, 'rgba(190,255,236,.85)'); g.addColorStop(0.6, 'rgba(60,220,180,.22)'); g.addColorStop(1, 'rgba(40,200,160,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 32, 32); return c; })();
+function chainsOf(w, prev) {
+  const thr = C.wmin * 0.5, nb = new Map(), on = e => Math.max(w[e], prev ? prev[e] : 0) > thr;
+  for (let e = 0; e < C.E; e++) if (on(e)) for (const [a, b] of [[C.eA[e], C.eB[e]], [C.eB[e], C.eA[e]]]) { if (!nb.has(a)) nb.set(a, []); nb.get(a).push([b, e]); }
+  const used = new Set(), out = [], isNode = i => nb.get(i).length !== 2 || C.isIn[i] || C.isOut[i];
+  const walk = (s0, first) => { const nodes = [s0], edges = []; let [cur, e] = first; used.add(e);
+    for (;;) { nodes.push(cur); edges.push(e); if (isNode(cur)) break; const nx = nb.get(cur).find(f => !used.has(f[1])); if (!nx) break; [cur, e] = nx; used.add(e); }
+    out.push({ nodes, edges }); };
+  for (const [i, l] of nb) if (isNode(i)) for (const f of l) if (!used.has(f[1])) walk(i, f);
+  for (const [i, l] of nb) for (const f of l) if (!used.has(f[1])) walk(i, f);
+  return out;
+}
+function smoothChain(ch, sx, sy) {
+  let P = ch.nodes.map(i => [(i % C.nx + .5) * sx, ((i / C.nx | 0) + .5) * sy]), E = ch.edges, n = P.length;
+  const pw = (arr) => P.map((_, k) => k === 0 ? arr[E[0]] : k === n - 1 ? arr[E[n - 2]] : (arr[E[k - 1]] + arr[E[k]]) / 2);
+  let A = pw(flow.prev || flow.cur), B = pw(flow.cur);
+  for (let pass = 0; pass < 3 && P.length > 2; pass++) {
+    const P2 = [P[0]], A2 = [A[0]], B2 = [B[0]];
+    for (let k = 0; k < P.length - 1; k++) { const p = P[k], q = P[k + 1];
+      P2.push([p[0] * .75 + q[0] * .25, p[1] * .75 + q[1] * .25], [p[0] * .25 + q[0] * .75, p[1] * .25 + q[1] * .75]);
+      A2.push(A[k] * .75 + A[k + 1] * .25, A[k] * .25 + A[k + 1] * .75); B2.push(B[k] * .75 + B[k + 1] * .25, B[k] * .25 + B[k + 1] * .75); }
+    P2.push(P[P.length - 1]); A2.push(A[A.length - 1]); B2.push(B[B.length - 1]); P = P2; A = A2; B = B2; }
+  const L = [0]; for (let k = 1; k < P.length; k++) L.push(L[k - 1] + Math.hypot(P[k][0] - P[k - 1][0], P[k][1] - P[k - 1][1]));
+  const e0 = E[0], q0 = flow.q ? flow.q[e0] : 0, dir = (C.eA[e0] === ch.nodes[0] ? 1 : -1) * Math.sign(q0 || 1);
+  return { P, A, B, L, len: L[L.length - 1], dir, q: Math.abs(q0) };
+}
 function updatePreview(d) {
-  if (!vessels) return; const dxm = C.dx * 1000, pts = [];
-  for (let e = 0; e < C.E; e++) { if (d.w[e] <= C.wmin * 0.5) continue; const a = C.eA[e], b = C.eB[e];
-    pts.push(...toWorld((a % C.nx + .5) * dxm, ((a / C.nx | 0) + .5) * dxm, 0.6), ...toWorld((b % C.nx + .5) * dxm, ((b / C.nx | 0) + .5) * dxm, 0.6)); }
-  vessels.geometry.dispose(); vessels.geometry = new THREE.BufferGeometry(); vessels.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  if (!vessels) return;
+  flow.prev = flow.cur; flow.cur = d.w; flow.q = d.q; flow.t0 = performance.now();
+  const sx = liveC.width / C.nx, sy = liveC.height / C.ny;
+  flow.chains = chainsOf(d.w, flow.prev).map(ch => smoothChain(ch, sx, sy)).filter(c => c.len > 0.5);
+  const qmax = Math.max(1e-12, ...flow.chains.map(c => c.q)), wt = flow.chains.map(c => c.len * Math.sqrt(c.q / qmax)), tot = wt.reduce((a, b) => a + b, 0) || 1;
+  const keep = flow.parts; flow.parts = [];
+  flow.chains.forEach((c, i) => { c.speed = (0.3 + 0.7 * Math.sqrt(c.q / qmax)) * liveC.width * 0.11; const n = Math.round(900 * wt[i] / tot);
+    for (let k = 0; k < n; k++) flow.parts.push({ c: i, s: Math.random() * c.len, a: keep.length ? 1 : Math.random() }); });
+  flow.drawn = -1;
+}
+function pointAt(c, s) {
+  let lo = 0, hi = c.L.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (c.L[m] <= s) lo = m; else hi = m; }
+  const f = (s - c.L[lo]) / Math.max(1e-6, c.L[hi] - c.L[lo]), p = c.P[lo], q = c.P[hi]; return [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f];
+}
+const ease = t => t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t);
+function drawVessels(t) {
+  const W = vesC.width, H = vesC.height, unit = Math.min(W / C.nx, H / C.ny) * 0.9 / C.wmax;
+  vx.clearRect(0, 0, W, H); vx.globalCompositeOperation = 'lighter'; vx.lineCap = vx.lineJoin = 'round';
+  const NB = 9, buckets = Array.from({ length: NB }, () => []), wmaxPx = C.wmax * unit;
+  for (const c of flow.chains) for (let k = 0; k < c.P.length - 1; k++) {
+    const w = ((c.A[k] + (c.B[k] - c.A[k]) * t) + (c.A[k + 1] + (c.B[k + 1] - c.A[k + 1]) * t)) / 2 * unit; if (w < 0.25) continue;
+    buckets[Math.min(NB - 1, Math.floor(w / wmaxPx * NB))].push(c.P[k], c.P[k + 1]); }
+  const passes = [[3.4, 'rgba(40,190,150,0.10)'], [2.0, 'rgba(70,230,190,0.20)'], [1.0, 'rgba(160,255,225,0.55)'], [0.45, 'rgba(245,255,250,0.95)']];
+  for (const [mul, col] of passes) { vx.strokeStyle = col;
+    buckets.forEach((seg, bi) => { if (!seg.length) return; vx.lineWidth = Math.max(0.8, (bi + 0.6) / NB * wmaxPx * mul); vx.beginPath();
+      for (let k = 0; k < seg.length; k += 2) { vx.moveTo(seg[k][0], seg[k][1]); vx.lineTo(seg[k + 1][0], seg[k + 1][1]); } vx.stroke(); }); }
+  vx.globalCompositeOperation = 'source-over';
+}
+let lastT = performance.now();
+function composeLive() {
+  if (!preview.visible || !C || !flow.cur) return;
+  const now = performance.now(), dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
+  const t = ease((now - flow.t0) / 160);
+  if (flow.drawn !== 1 || t < 1) { drawVessels(t); flow.drawn = t >= 1 ? 1 : 0; }
+  const W = liveC.width, H = liveC.height;
+  lx.globalCompositeOperation = 'source-over'; lx.imageSmoothingEnabled = true; lx.drawImage(off, 0, 0, W, H);
+  lx.fillStyle = 'rgba(4,14,11,0.28)'; lx.fillRect(0, 0, W, H);
+  lx.globalCompositeOperation = 'lighter'; lx.drawImage(vesC, 0, 0);
+  const sz = Math.max(7, W / 110);
+  for (const p of flow.parts) { const c = flow.chains[p.c]; if (!c) continue;
+    p.s += c.speed * dt * c.dir; if (p.s > c.len) p.s -= c.len; if (p.s < 0) p.s += c.len; p.a = Math.min(1, p.a + dt * 1.5);
+    const [x, y] = pointAt(c, p.s), fade = Math.min(1, p.s / 8, (c.len - p.s) / 8) * p.a; if (fade <= 0.02) continue;
+    lx.globalAlpha = fade; lx.drawImage(sprite, x - sz / 2, y - sz / 2, sz, sz); }
+  lx.globalAlpha = 1; lx.globalCompositeOperation = 'source-over'; heatTex.needsUpdate = true;
 }
 function showSolid(on) { if (meshF) { meshF.visible = on; meshB.visible = on && ui.look === 'corte'; } }
 function boxUV(g, scale) { // box projection so the surface finish tiles over any shape
@@ -501,7 +603,7 @@ $('cut').oninput = () => { clip.constant = worldCut(+$('cut').value); };
 function size() { const r = glc.getBoundingClientRect(); renderer.setSize(r.width, r.height, false); cam.aspect = r.width / r.height; cam.updateProjectionMatrix(); }
 new ResizeObserver(size).observe(glc);
 (function loop() {
-  requestAnimationFrame(loop); ctl.update(); drawInset();
+  requestAnimationFrame(loop); ctl.update(); drawInset(); composeLive();
   if (fade > 0 && meshF) { if (fade < 0.1) fade = 0; fade = Math.max(0, fade - 0.09); surfMat.opacity = 0.92 * fade; vesselMat.opacity = 0.95 * fade; preview.visible = fade > 0; meshF.visible = true; if (ui.look === 'corte') meshB.visible = true; }
   renderer.render(scene, cam);
 })();
@@ -522,7 +624,6 @@ function drawInset() {
   hx.strokeStyle = 'rgba(230,255,246,.95)'; hx.lineCap = 'round';
   for (let e = 0; e < C.E; e++) { const w = d.w[e]; if (w <= C.wmin * 0.5) continue; const a = C.eA[e], b = C.eB[e];
     hx.lineWidth = Math.max(0.7, Math.min(cw, ch) * 0.8 * w / C.wmax); hx.beginPath(); hx.moveTo((a % C.nx + .5) * cw, ((a / C.nx | 0) + .5) * ch); hx.lineTo((b % C.nx + .5) * cw, ((b / C.nx | 0) + .5) * ch); hx.stroke(); }
-  heatTex.needsUpdate = true;
   $('insetT').textContent = live ? `iteração ${live.it + 1} de 30` : `pico ${fmt(mx)} °C`;
 }
 
@@ -559,6 +660,39 @@ $('stl').onclick = async () => {
 const S = RESULTS && RESULTS.summary;
 if (S) $('modelNote').textContent = `O projetista foi treinado com ${S.model.trainRows.toLocaleString('pt-BR')} crescimentos simulados de ${S.model.trainPlates} placas. Em ${S.nTest} placas de teste nunca vistas, com uma geração de refino, venceu o melhor projeto convencional otimizado em ${fmt(S.refined.winPct, 0)}% delas, com mediana de ${fmt(S.refined.dTmaxMed, 0)}% menos pico térmico. A física é 2D reduzida. Na câmara de foguete a parede é simulada planificada e com carga térmica de demonstração, então os números servem para comparar projetos, não para dimensionar um motor. Iluminação HDRI e mapas de acabamento do Poly Haven e do pmndrs, em domínio público.`;
 try { if (window.claude && window.claude.use) { window.claude.use('sample').then(s => { sample = s; }).catch(() => {}); window.claude.use('downloads').then(d => { downloads = d; }).catch(() => {}); } } catch (e) {}
+// ---------- gallery: high resolution parts from the Python engine ----------
+let galBusy = false;
+fetch('gallery/gallery.json').then(r => r.ok ? r.json() : null).then(list => {
+  if (!list || !list.length) { $('galDet').hidden = true; return; }
+  $('sumGal').textContent = list.length + ' peças';
+  $('gal').innerHTML = list.map((it, i) => `<button type="button" data-i="${i}"><b>${esc(it.title)}</b><em>${esc(it.gain)}</em><small>${esc(it.sub)}</small></button>`).join('');
+  $('gal').querySelectorAll('button').forEach(b => b.onclick = () => openGallery(list[+b.dataset.i], b));
+}).catch(() => { $('galDet').hidden = true; });
+function openGallery(it, btn) {
+  if (galBusy || !THREE.GLTFLoader) return; galBusy = true;
+  $('gal').querySelectorAll('button').forEach(b => b.classList.toggle('on', b === btn));
+  status('Carregando peça da galeria', true); phase('Baixando a malha de alta resolução'); prog(0.2);
+  new THREE.GLTFLoader().load(it.file, g => {
+    let geo = null; g.scene.traverse(o => { if (o.isMesh && !geo) geo = o.geometry; });
+    galBusy = false; if (!geo) { status('Pronto'); phase(''); return; }
+    if (wP) wP.terminate(); if (wM) wM.terminate(); wP = wM = null; jobP++; jobM++;
+    geo = geo.index ? geo : THREE.BufferGeometryUtils ? THREE.BufferGeometryUtils.mergeVertices(geo) : geo;
+    geo.computeBoundingBox(); const bb = geo.boundingBox; geo.translate(-(bb.min.x + bb.max.x) / 2, -(bb.min.y + bb.max.y) / 2, 0); geo.computeVertexNormals(); boxUV(geo, 9);
+    for (const m of [meshF, meshB]) if (m) { holder.remove(m); m.geometry.dispose(); }
+    meshF = new THREE.Mesh(geo, front); meshB = new THREE.Mesh(geo, back); meshF.castShadow = true; holder.add(meshF, meshB);
+    holder.position.y = -bb.min.z; preview.visible = false; fade = 0; lastMesh = null; framedKey = ''; applyLook(); frame(meshF);
+    if (it.conv) { const mx = Math.max(it.tmax, it.conv.tmax);
+      $('kT').innerHTML = fmt(it.tmax) + '<small>°C</small>'; $('kP').innerHTML = fmt(it.dp, 2) + '<small>kPa</small>'; $('sumPerf').textContent = it.gain;
+      $('cmp').innerHTML = [['Murray', it.tmax, 1], [it.conv.kind[0].toUpperCase() + it.conv.kind.slice(1), it.conv.tmax, 0]].map(([n, v, me]) => `<div class="r ${me ? 'me' : ''}"><span>${esc(n)}</span><div class="b"><i style="width:${(v / mx * 100).toFixed(1)}%"></i></div><span class="n">${fmt(v)} °C</span></div>`).join('');
+      $('verdict').innerHTML = `Peça da galeria. Pico <b>${esc(it.gain.replace(' mais fria', ''))} menor</b> que o melhor projeto em ${esc(it.conv.kind)} otimizado, com ${it.conv.n} canais.`; }
+    const M = MATS[ui.mat];
+    $('stats').innerHTML = [['Peça', esc(it.title)], ['Voxel', fmt(it.voxel, 2) + ' mm'], ['Triângulos no STL', it.triangles.toLocaleString('pt-BR')], ['Volume', fmt(it.volume / 1000, 1) + ' cm³'],
+      ['Massa em ' + M.n.toLowerCase(), fmt(it.volume / 1000 * M.rho, 0) + ' g'], ['Malha', it.watertight ? '<span class="ok">fechada, pronta</span>' : 'verificar']].map(([a, c]) => `<span>${a}</span><span>${c}</span>`).join('');
+    $('stl').disabled = true; $('stlNote').innerHTML = 'Prévia leve. STL completo com <code>' + esc(it.cmd) + '</code>';
+    $('say').className = ''; $('say').innerHTML = '<b>Galeria</b> ' + esc(it.sub + '. ' + it.gain + '.');
+    status('Pronto'); phase(''); prog(1); setTimeout(() => prog(0), 600);
+  }, undefined, () => { galBusy = false; status('Pronto'); phase(''); prog(0); $('say').className = 'warn'; $('say').textContent = 'Não foi possível carregar a peça da galeria.'; });
+}
 grow(DEFAULT);
 }
 </script>

@@ -30,7 +30,11 @@ class PlateGeometryOptions:
     leaves: int = 7              # manifold leaves per side
     leaf_r: float = 0.9          # mm, radius of the smallest manifold branch
     bezier_steps: int = 24
-    fillet: float = 0.0          # mm, rounds the joints of manifold tube walls before channels are cut
+    fillet: float = 1.2          # mm, organic fillet where manifold tubes meet each other and the plate
+    wall_smooth: float = 0.6    # mm, smoothing of the tube walls before they join the plate
+    bore_fillet: float = 0.5     # mm, smooths the inside of manifold junctions
+    round_channels: bool = True  # equal area round section, much faster and smoother than a stacked slot
+    seg_max: float = 1.2         # mm, chains are subdivided so they can follow a curved wall
 
 
 # ---------------------------------------------------------------- network to smooth chains
@@ -111,8 +115,46 @@ def slot_beams(a2, b2, wa, wb, zc, depth) -> list[Beam]:
     return out
 
 
+def round_radius(w_mm: float, depth: float) -> float:
+    """Round channel with the same flow area as the w by depth slot of the physics model."""
+    return math.sqrt(w_mm * depth / math.pi)
+
+
+def subdivide(pts, ws, seg_max):
+    out_p, out_w = [pts[0]], [ws[0]]
+    for k in range(len(pts) - 1):
+        a, b = pts[k], pts[k + 1]
+        n = max(1, int(math.ceil(math.dist(a, b) / seg_max)))
+        for j in range(1, n + 1):
+            t = j / n
+            out_p.append(tuple(u + (v - u) * t for u, v in zip(a, b)))
+            out_w.append(ws[k] + (ws[k + 1] - ws[k]) * t)
+    return out_p, out_w
+
+
+def network_beams(C: Case, w: np.ndarray, o: PlateGeometryOptions, zc: float, mapper) -> list[Beam]:
+    """Channel network as beams, smoothed in plate space then mapped onto the part surface."""
+    out: list[Beam] = []
+    for pts, ws in chains(C, w):
+        sp, sw = chaikin(pts, ws, o.smooth_passes)
+        if o.round_channels:
+            sp, sw = subdivide(sp, sw, o.seg_max)
+            for k in range(len(sp) - 1):
+                a = mapper(sp[k][0], sp[k][1], zc)
+                b = mapper(sp[k + 1][0], sp[k + 1][1], zc)
+                out.append(Beam(a, b, round_radius(sw[k], o.depth), round_radius(sw[k + 1], o.depth)))
+        else:
+            for k in range(len(sp) - 1):
+                out += slot_beams(sp[k], sp[k + 1], sw[k], sw[k + 1], zc, o.depth)
+    return out
+
+
+def identity(x, y, z):
+    return (x, y, z)
+
+
 # ---------------------------------------------------------------- Murray manifold trees
-def murray_trees(C: Case, w: np.ndarray, q: np.ndarray, o: PlateGeometryOptions, zc: float, W: float, y_in: float, y_out: float):
+def murray_trees(C: Case, w: np.ndarray, q: np.ndarray, o: PlateGeometryOptions, zc: float, W: float, y_in: float, y_out: float, feed: str = "axial"):
     """Space filling bifurcating manifold per port. Parent radius cubed equals the sum of children radii cubed."""
     dxm = C.dx * 1000
     node_q = np.zeros(C.N)
@@ -178,13 +220,15 @@ def murray_trees(C: Case, w: np.ndarray, q: np.ndarray, o: PlateGeometryOptions,
 
         walk(root)
         rz = z_of(root)
-        px = 0.5 if port_x < W / 2 else W - 0.5
-        bezier((px, port_y, rz), (root["x"], root["y"], rz), root["r"], root["r"], ((px + root["x"]) / 2, port_y, rz))
-        return rz
+        if o_feed == "axial":
+            px = 0.5 if port_x < W / 2 else W - 0.5
+            bezier((px, port_y, rz), (root["x"], root["y"], rz), root["r"], root["r"], ((px + root["x"]) / 2, port_y, rz))
+        return {"x": root["x"], "y": root["y"], "z": rz, "r": root["r"]}
 
-    zi = side(0, 0.5, 0, y_in)
-    zo = side(0.5, 1, W, y_out)
-    return segs, (zi if zi is not None else zc), (zo if zo is not None else zc)
+    o_feed = feed
+    ri = side(0, 0.5, 0, y_in)
+    ro = side(0.5, 1, W, y_out)
+    return segs, ri, ro
 
 
 # ---------------------------------------------------------------- assembly
@@ -207,34 +251,50 @@ def build_cold_plate(C: Case, w: np.ndarray, q: np.ndarray, K: PicoKernel, o: Pl
     bore_r = min(2.2, max(1.2, 1.5 * dxm / 2))
     boss_r = bore_r + o.wall + 0.6
 
-    channel_beams: list[Beam] = []
-    for pts, ws in chains(C, w):
-        sp, sw = chaikin(pts, ws, o.smooth_passes)
-        for k in range(len(sp) - 1):
-            channel_beams += slot_beams(sp[k], sp[k + 1], sw[k], sw[k + 1], zc, o.depth)
-
-    wall_beams: list[Beam] = []
+    channel = network_beams(C, w, o, zc, identity)
+    walls: list[Beam] = []
+    tree_bores: list[Beam] = []
     z_in = z_out = zc
     if o.mode == "coletor":
-        segs, z_in, z_out = murray_trees(C, w, q, o, zc, W, y_in, y_out)
+        segs, ri, ro = murray_trees(C, w, q, o, zc, W, y_in, y_out)
+        z_in = ri["z"] if ri else zc
+        z_out = ro["z"] if ro else zc
         for a, b, ra, rb in segs:
-            channel_beams.append(Beam(a, b, ra, rb))
-            wall_beams.append(Beam(a, b, ra + o.wall, rb + o.wall))
-
-    # ports: a boss with a straight bore that runs past its end so the port is open
-    wall_beams += [Beam((-o.port_len, y_in, z_in), (1.0, y_in, z_in), boss_r, boss_r),
-                   Beam((W - 1.0, y_out, z_out), (W + o.port_len, y_out, z_out), boss_r, boss_r)]
-    channel_beams += [Beam((-o.port_len - 2, y_in, z_in), (0.5 * dxm, y_in, z_in), bore_r, bore_r),
-                      Beam((W - 0.5 * dxm, y_out, z_out), (W + o.port_len + 2, y_out, z_out), bore_r, bore_r)]
+            tree_bores.append(Beam(a, b, ra, rb))
+            walls.append(Beam(a, b, ra + o.wall, rb + o.wall))
+    # the port boss tapers into the trunk so there is no collar where they meet
+    rin = (ri["r"] + o.wall) if o.mode == "coletor" and ri else boss_r
+    rout = (ro["r"] + o.wall) if o.mode == "coletor" and ro else boss_r
+    walls += [Beam((-o.port_len, y_in, z_in), (-o.port_len * 0.35, y_in, z_in), boss_r, boss_r),
+              Beam((-o.port_len * 0.35, y_in, z_in), (1.0, y_in, z_in), boss_r, max(rin, bore_r + 0.8)),
+              Beam((W - 1.0, y_out, z_out), (W + o.port_len * 0.35, y_out, z_out), max(rout, bore_r + 0.8), boss_r),
+              Beam((W + o.port_len * 0.35, y_out, z_out), (W + o.port_len, y_out, z_out), boss_r, boss_r)]
+    tree_bores += [Beam((-o.port_len - 2, y_in, z_in), (0.5 * dxm, y_in, z_in), bore_r, bore_r),
+                   Beam((W - 0.5 * dxm, y_out, z_out), (W + o.port_len + 2, y_out, z_out), bore_r, bore_r)]
 
     body = K.box((0, 0, 0), (W, H, T), min(o.corner, T / 2 - 0.05))
-    walls = K.beams(wall_beams)
-    body.union(walls)
-    if o.fillet > 0 and o.mode == "coletor":
-        body.smooth(o.fillet)   # safe here, channels are cut afterwards so thin passages cannot close
-    body.subtract(K.beams(channel_beams))
-    return BuiltPart(solid=body, W=W, H=H, T=T, beams=len(channel_beams) + len(wall_beams))
+    return _assemble(K, body, walls, channel, tree_bores, o, W, H, T)
 
 
-def export(part: BuiltPart, path: str) -> MeshInfo:
-    return part.solid.save_stl(path)
+def _assemble(K: PicoKernel, body: PicoSolid, walls: list[Beam], channel: list[Beam], tree_bores: list[Beam],
+              o: PlateGeometryOptions, W: float, H: float, T: float, fillet_always: bool = False) -> BuiltPart:
+    """Body plus tube walls, filleted, minus every passage. Fillets happen before cutting so channels cannot close."""
+    if walls:
+        ws = K.beams(walls)
+        if o.wall_smooth > 0:
+            ws.smooth(o.wall_smooth)  # melts the collars where branches of different radius meet
+        body.union(ws)
+    if o.fillet > 0 and (o.mode == "coletor" or fillet_always):
+        body.close(o.fillet)
+    holes = K.beams(channel)
+    if tree_bores:
+        tb = K.beams(tree_bores)
+        if o.bore_fillet > 0:
+            tb.close(o.bore_fillet)
+        holes.union(tb)
+    body.subtract(holes)
+    return BuiltPart(solid=body, W=W, H=H, T=T, beams=len(channel) + len(walls) + len(tree_bores))
+
+
+def export(part: BuiltPart, path: str, preview: str | None = None) -> MeshInfo:
+    return part.solid.save_stl(path, preview=preview)

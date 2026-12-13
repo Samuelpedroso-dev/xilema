@@ -1,0 +1,59 @@
+[
+ {
+  "file": "gallery/camara_5kn.glb",
+  "title": "Câmara de foguete 5 kN",
+  "cmd": "murray chamber --kn 5 --voxel 0.15",
+  "sub": "Pico de 68 °C contra 95 °C do melhor projeto em canais paralelos",
+  "gain": "28% mais fria",
+  "tmax": 68.08273233415483,
+  "dp": 13.618976329149062,
+  "conv": {
+   "kind": "canais paralelos",
+   "n": 20,
+   "tmax": 94.94096732607251,
+   "dp": 4.105137449045578
+  },
+  "voxel": 0.15,
+  "triangles": 8161812,
+  "volume": 72664.58609799731,
+  "watertight": true
+ },
+ {
+  "file": "gallery/camara_12kn.glb",
+  "title": "Câmara de foguete 12 kN",
+  "cmd": "murray chamber --kn 12 --voxel 0.2",
+  "sub": "Pico de 88 °C contra 193 °C do melhor projeto em canais paralelos",
+  "gain": "54% mais fria",
+  "tmax": 88.44282289928873,
+  "dp": 20.79357019974193,
+  "conv": {
+   "kind": "canais paralelos",
+   "n": 20,
+   "tmax": 193.27316451685024,
+   "dp": 3.909836659876947
+  },
+  "voxel": 0.25,
+  "triangles": 5965154,
+  "volume": 143853.82840987472,
+  "watertight": true
+ },
+ {
+  "file": "gallery/placa_coletor.glb",
+  "title": "Placa fria com coletores de Murray",
+  "cmd": "murray plate --mode coletor --voxel 0.15",
+  "sub": "Pico de 15 °C contra 17 °C do melhor projeto em canais paralelos",
+  "gain": "13% mais fria",
+  "tmax": 15.12079392656369,
+  "dp": 5.223868906534514,
+  "conv": {
+   "kind": "canais paralelos",
+   "n": 20,
+   "tmax": 17.462756887508473,
+   "dp": 2.6330597939687683
+  },
+  "voxel": 0.15,
+  "triangles": 2704828,
+  "volume": 28357.80440208637,
+  "watertight": true
+ }
+]

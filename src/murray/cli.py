@@ -1,4 +1,4 @@
-"""murray command line. Grows a cold plate from a spec file and writes a printable STL plus a JSON report."""
+"""murray command line. Grows a cold plate or a rocket chamber and writes a printable STL, a web preview and a JSON report."""
 from __future__ import annotations
 
 import argparse
@@ -23,9 +23,21 @@ def main(argv: list[str] | None = None) -> int:
     pl.add_argument("--voxel", type=float, default=0.15, help="voxel size in mm")
     pl.add_argument("--out", type=Path, default=Path("murray_plate.stl"))
     pl.add_argument("--no-geometry", action="store_true", help="physics and design only")
+    pl.add_argument("--preview", type=Path, help="also write a decimated GLB for the web viewer")
+    ch = sub.add_parser("chamber", help="grow a regeneratively cooled rocket chamber and export it")
+    ch.add_argument("--kn", type=float, default=5.0, help="thrust in kN, sets the contour and the heat load")
+    ch.add_argument("--mode", choices=["placa", "coletor"], default="coletor")
+    ch.add_argument("--voxel", type=float, default=0.15)
+    ch.add_argument("--out", type=Path, default=Path("murray_chamber.stl"))
+    ch.add_argument("--no-geometry", action="store_true")
+    ch.add_argument("--preview", type=Path)
     a = ap.parse_args(argv)
 
-    spec = PlateSpec.model_validate_json(a.spec.read_text()) if a.spec else DEFAULT_PLATE
+    if a.cmd == "chamber":
+        from murray.geometry.chamber import rocket_spec
+        spec = rocket_spec(a.kn)
+    else:
+        spec = PlateSpec.model_validate_json(a.spec.read_text()) if a.spec else DEFAULT_PLATE
     t0 = time.time()
     C = build_case(spec)
     model = CostModel.load(str(files("murray.data") / "cost_model_v0.json"))
@@ -43,8 +55,13 @@ def main(argv: list[str] | None = None) -> int:
         from murray.geometry.coldplate import PlateGeometryOptions, build_cold_plate, export
         from murray.geometry.picogk_backend import PicoKernel
         t1 = time.time()
-        part = build_cold_plate(C, r.S.w, r.S.q, PicoKernel(a.voxel), PlateGeometryOptions(mode=a.mode))
-        info = export(part, str(a.out))
+        K, opts = PicoKernel(a.voxel), PlateGeometryOptions(mode=a.mode)
+        if a.cmd == "chamber":
+            from murray.geometry.chamber import build_chamber
+            part = build_chamber(C, spec, r.S.w, r.S.q, K, opts)
+        else:
+            part = build_cold_plate(C, r.S.w, r.S.q, K, opts)
+        info = export(part, str(a.out), preview=str(a.preview) if a.preview else None)
         report["geometry"] = {**info.__dict__, "voxel_mm": a.voxel, "mode": a.mode, "seconds": round(time.time() - t1, 1)}
     Path(a.out).with_suffix(".json").write_text(json.dumps(report, indent=2, default=float))
     print(json.dumps(report, indent=2, default=float))
