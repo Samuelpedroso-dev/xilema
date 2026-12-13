@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Murray</title>
+<meta name="claude:search" content="Murray is a bio-inspired 3D part generator for heat exchange parts. You describe a liquid cold plate or a regeneratively cooled rocket chamber in text, watch a vascular channel network grow live over the heat map in 3D, then get a watertight metal part you can orbit, cut open, see in x-ray, tune in dropdown menus and export as STL for 3D printing. Clean white studio interface.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#ffffff;--panel:#f6f7f6;--line:#e6e8e6;--ink:#111413;--mute:#6a736f;--acc:#0a7d68;--heat:#ff5b3a;--disp:'Inter Tight',Inter,system-ui,sans-serif}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 Inter,system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+button,input,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{display:flex;align-items:center;gap:12px;height:56px;padding:0 20px;border-bottom:1px solid var(--line)}
+.mark{font-family:var(--disp);font-weight:700;font-size:19px;letter-spacing:.01em;display:flex;align-items:center;gap:9px}
+.mark svg{width:20px;height:20px;color:var(--acc)}
+header p{margin:0;color:var(--mute)}
+#status{margin-left:auto;font-size:13px;color:var(--mute);display:flex;align-items:center;gap:8px;white-space:nowrap}
+#status i{width:8px;height:8px;border-radius:50%;background:var(--acc)}
+#status.busy i{background:#e0a400;animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.3}}
+@media(max-width:720px){header p{display:none}}
+</style>
+<header>
+ <div class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M12 22V3M12 9c-3-1-5-3-6-6M12 13c3-1 5-3 6-6M12 17c-3-.5-5-2-6.5-4.5M12 19c2.6-.4 4.6-2 6-4"/></svg>Murray</div>
+ <p>Peças de troca térmica que crescem como vasos</p>
+ <div id="status"><i></i><span id="statusT">Iniciando</span></div>
+</header>
+
+<style>
+main{display:grid;grid-template-columns:minmax(0,1fr) 340px;height:calc(100vh - 56px);min-height:600px}
+@media(max-width:980px){main{grid-template-columns:minmax(0,1fr);height:auto}}
+.view{display:flex;flex-direction:column;padding:14px;gap:10px;min-height:0}
+.vp{position:relative;flex:1;min-height:420px;border-radius:18px;overflow:hidden;background:radial-gradient(120% 90% at 50% 15%,#ffffff 0%,#f0f1f0 55%,#e4e6e4 100%)}
+.vp canvas.gl{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.bar{position:absolute;top:12px;left:12px;right:12px;display:flex;flex-wrap:wrap;gap:6px;pointer-events:none}
+.bar > *{pointer-events:auto}
+.dd{position:relative}
+.dd > button{display:flex;align-items:center;gap:7px;white-space:nowrap;background:#ffffffe6;backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:11px;padding:6px 10px 6px 12px;min-height:38px;cursor:pointer;font-size:13px}
+.dd > button small{color:var(--mute);font-size:12px}
+.dd > button::after{content:'';width:7px;height:7px;border-right:1.5px solid var(--mute);border-bottom:1.5px solid var(--mute);transform:rotate(45deg) translateY(-2px);margin-left:2px}
+.dd[data-open] > button{border-color:var(--ink)}
+.dd ul{display:none;position:absolute;top:calc(100% + 6px);left:0;min-width:100%;margin:0;padding:5px;list-style:none;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px #0000001a;z-index:30;white-space:nowrap}
+.dd[data-open] ul{display:block}
+.dd.right ul{left:auto;right:0}
+.dd li button{display:flex;width:100%;align-items:center;justify-content:space-between;gap:14px;border:0;background:none;border-radius:8px;padding:8px 10px;min-height:36px;cursor:pointer;text-align:left;font-size:13px}
+.dd li button:hover{background:var(--panel)}
+.dd li button[aria-checked=true]{font-weight:600}
+.dd li button[aria-checked=true]::after{content:'';width:8px;height:8px;border-radius:50%;background:var(--acc)}
+.dd li small{color:var(--mute);font-weight:400}
+.spacer{flex:1}
+.inset{position:absolute;left:12px;bottom:12px;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 6px 24px #0000000d;width:min(230px,42%)}
+.inset summary{list-style:none;cursor:pointer;padding:8px 10px;font-size:12px;color:var(--mute);display:flex;justify-content:space-between;gap:8px}
+.inset summary::-webkit-details-marker{display:none}
+.inset canvas{width:calc(100% - 16px);margin:0 8px 8px;display:block;border-radius:6px;background:#0b1a14}
+.cutbox{position:absolute;right:12px;bottom:12px;background:#ffffffe6;border:1px solid var(--line);border-radius:11px;padding:6px 12px;display:none;align-items:center;gap:10px;font-size:13px}
+.cutbox.on{display:flex}.cutbox input{width:130px;accent-color:var(--acc)}
+.prog{position:absolute;left:0;right:0;bottom:0;height:3px}.prog i{display:block;height:100%;width:0;background:var(--acc);transition:width .25s}
+.phase{position:absolute;left:50%;top:60px;transform:translateX(-50%);background:#111413d9;color:#fff;border-radius:99px;padding:6px 14px;font-size:12px;opacity:0;transition:opacity .3s;pointer-events:none}
+.phase.on{opacity:1}
+.cmd{display:flex;gap:8px;align-items:stretch;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:6px}
+.cmd:focus-within{border-color:var(--acc)}
+.cmd textarea{flex:1;border:0;background:none;resize:none;padding:8px 10px;font-size:16px;line-height:1.4;min-height:44px}
+.cmd textarea:focus{outline:none}
+.go{border:0;border-radius:10px;background:var(--ink);color:#fff;font-weight:600;padding:0 20px;min-height:44px;cursor:pointer}
+.go:disabled{opacity:.45;cursor:wait}
+.cmd .dd > button{height:100%;background:#fff}
+#say{font-size:13px;color:var(--mute);min-height:20px;padding:0 4px}
+#say b{color:var(--acc);font-weight:600}
+#say.warn b{color:#b45309}
+</style>
+<main>
+<section class="view">
+ <div class="vp" id="vp">
+  <canvas class="gl" id="gl"></canvas>
+  <div class="bar" id="bar"></div>
+  <div class="phase" id="phase"></div>
+  <details class="inset" id="inset" open><summary><span>Campo térmico e rede</span><span id="insetT"></span></summary><canvas id="heat" width="230" height="140"></canvas></details>
+  <div class="cutbox" id="cutbox"><label for="cut">Altura do corte</label><input type="range" id="cut" min="0" max="1" step="0.01" value="0.5"></div>
+  <div class="prog"><i id="progBar"></i></div>
+ </div>
+ <form class="cmd" id="cmd">
+  <textarea id="txt" rows="2" aria-label="Descreva a peça ou dê um comando">Placa de 100 x 60 mm, um chip de 60 W no canto superior esquerdo e outro de 40 W embaixo à direita, 0,5 L/min, equilíbrio entre temperatura e pressão</textarea>
+  <div class="dd right" id="ddEx"></div>
+  <button class="go" id="go" type="submit">Gerar</button>
+ </form>
+ <div id="say"></div>
+</section>
+
+<style>
+aside{border-left:1px solid var(--line);background:#fbfbfa;overflow-y:auto}
+@media(max-width:980px){aside{border-left:0;border-top:1px solid var(--line)}}
+aside details{border-bottom:1px solid var(--line)}
+aside summary{list-style:none;cursor:pointer;padding:15px 18px;display:flex;align-items:center;gap:10px;font-family:var(--disp);font-weight:500;font-size:15px}
+aside summary::-webkit-details-marker{display:none}
+aside summary span{margin-left:auto;font-family:Inter,sans-serif;font-weight:400;font-size:13px;color:var(--mute)}
+aside summary::after{content:'';width:7px;height:7px;border-right:1.5px solid var(--mute);border-bottom:1.5px solid var(--mute);transform:rotate(-45deg);transition:transform .2s}
+aside details[open] summary::after{transform:rotate(45deg)}
+.sec{padding:0 18px 16px}
+.kp{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.kp .v{font-family:var(--disp);font-weight:300;font-size:28px;line-height:1}
+.kp .v small{font-size:13px;color:var(--mute);margin-left:3px;font-family:Inter,sans-serif}
+.kp .l{font-size:12px;color:var(--mute);margin-top:3px}
+.kp .hot .v{color:var(--heat)}
+.cmp{display:grid;gap:7px;margin-top:14px}
+.r{display:grid;grid-template-columns:78px minmax(0,1fr) 60px;gap:8px;align-items:center;font-size:13px}
+.b{height:7px;background:#e9ecea;border-radius:5px;overflow:hidden}.b i{display:block;height:100%;background:#a8afab;border-radius:5px;transition:width .5s}
+.r.me .b i{background:var(--acc)}.r .n{text-align:right;color:var(--mute)}.r.me .n{color:var(--ink);font-weight:600}
+#verdict{font-size:13px;color:var(--mute);margin:10px 0 0}#verdict b{color:var(--ink)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}.chips span{font-size:12px;padding:4px 9px;border-radius:99px;background:#eceeed}
+.rows{display:grid;gap:6px}
+.rowsel{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px}
+.rowsel .dd > button{background:#fff;min-height:34px;padding:4px 8px 4px 10px}
+.note{font-size:12px;color:var(--mute);margin:10px 0 0}
+.stats{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;font-size:13px}
+.stats span:nth-child(odd){color:var(--mute)}.stats span:nth-child(even){text-align:right;font-variant-numeric:tabular-nums}
+.ok{color:var(--acc);font-weight:600}
+.btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.btn{border:1px solid var(--line);background:#fff;border-radius:11px;min-height:42px;padding:0 12px;cursor:pointer;font-weight:500}
+.btn:hover{border-color:#c9cdca}.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}.btn:disabled{opacity:.45;cursor:wait}
+</style>
+<aside>
+ <details open><summary>Desempenho medido<span id="sumPerf"></span></summary><div class="sec">
+  <div class="kp"><div class="hot"><div class="v" id="kT">–</div><div class="l">pico acima da entrada</div></div><div><div class="v" id="kP">–</div><div class="l">queda de pressão</div></div></div>
+  <div class="cmp" id="cmp"></div><p id="verdict"></p>
+ </div></details>
+ <details><summary>Especificação<span id="sumSpec"></span></summary><div class="sec"><div class="chips" id="chips"></div></div></details>
+ <details><summary>Fabricação</summary><div class="sec"><div class="rows" id="fab"></div><p class="note">Muda a peça impressa, não o desempenho. Canal de 2 mm de altura, como na simulação.</p></div></details>
+ <details open><summary>Modelo para impressão<span id="sumPrint"></span></summary><div class="sec">
+  <div class="stats" id="stats"></div>
+  <div class="btns"><button class="btn" id="evolve" type="button">Evoluir mais</button><button class="btn pri" id="stl" type="button">Baixar STL</button></div>
+  <p class="note" id="stlNote"></p>
+ </div></details>
+ <details><summary>Sobre o modelo</summary><div class="sec"><p class="note" id="modelNote" style="margin:0"></p></div></details>
+</aside>
+</main>
+
+<script id="engine-src" type="text/plain">/*ENGINE*/</script>
+<script id="geo-src" type="text/plain">/*GEO*/</script>
+<script src="/*THREE*/"></script>
+<script src="/*ORBIT*/"></script>
+<script src="/*FFLATE*/"></script>
+<script src="/*EXR*/"></script>
+<script>
+{
+const WEIGHTS = /*WEIGHTS*/;
+const RESULTS = /*RESULTS*/;
+const ASSETS = /*ASSETS*/;
+const ENGINE = document.getElementById('engine-src').textContent, GEO = document.getElementById('geo-src').textContent;
+new Function(ENGINE)(); new Function(GEO)();
+const X = window.XILEMA, G = window.XILEMA_GEO;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = (v, d = 1) => Number(v).toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
+const status = (t, busy) => { $('statusT').textContent = t; $('status').className = busy ? 'busy' : ''; };
+const phase = t => { $('phase').textContent = t || ''; $('phase').classList.toggle('on', !!t); };
+const prog = f => { $('progBar').style.width = (f * 100).toFixed(0) + '%'; };
+
+// ---------- workers ----------
+const PHYS_SRC = ENGINE + `
+const X = self.XILEMA;
+const pack = (S, m, it, extra) => ({ it, w: Float32Array.from(S.w), Ts: Float32Array.from(S.Ts), q: Float32Array.from(S.q), m, ...extra });
+onmessage = ev => {
+  const d = ev.data, C = X.buildCase(d.spec, 48), lam = d.spec.lambda;
+  if (d.type === 'grow') {
+    const g = new X.Grower(C, d.genome, lam, 7, 30);
+    for (let k = 0; k < 30; k++) { g.step(); postMessage({ type: 'frame', job: d.job, f: (k + 1) / 30, ...pack(g.S, null, k) }); }
+    g.finalize();
+    let n = 0;
+    const r = X.optimize(C, lam, { pop: 8, gens: 1, iters: 30, start: d.genome, sigma: 0.1, seed: 5, log: { push: () => { n++; postMessage({ type: 'prog', job: d.job, n }); } } });
+    postMessage({ type: 'done', job: d.job, genome: r.g, ...pack(r.S, r.m, 30) });
+    for (const k of ['par', 'serp']) { const b = X.bestBaseline(C, k, lam); postMessage({ type: 'base', job: d.job, kind: k, n: b.n, m: b.m }); }
+  } else if (d.type === 'evolve') {
+    let n = 0;
+    const r = X.optimize(C, lam, { pop: 8, gens: 3, iters: 30, start: d.start, sigma: 0.12, seed: d.seed, log: { push: () => { n++; postMessage({ type: 'prog', job: d.job, n, of: 25 }); } } });
+    postMessage({ type: 'done', job: d.job, genome: r.g, ...pack(r.S, r.m, 30) });
+  }
+};`;
+const MESH_SRC = ENGINE + GEO + `
+onmessage = ev => {
+  const d = ev.data, C = self.XILEMA.buildCase(d.spec, 48), G = self.XILEMA_GEO;
+  const o = Object.assign({}, d.opts); if (d.spec.rocket) o.wrap = { profile: G.nozzleProfile(d.spec.rocket) };
+  const m = G.buildClean(C, d.w, o);
+  postMessage({ job: d.job, positions: m.positions, indices: m.indices, quality: m.quality, volume: m.volume_mm3, bounds: m.bounds }, [m.positions.buffer, m.indices.buffer]);
+};`;
+const urlP = URL.createObjectURL(new Blob([PHYS_SRC], { type: 'text/javascript' })), urlM = URL.createObjectURL(new Blob([MESH_SRC], { type: 'text/javascript' }));
+let wP = null, wM = null, jobP = 0, jobM = 0;
+
+// ---------- state ----------
+const DEFAULT = { W: 0.1, H: 0.06, sources: [{ x: .25, y: .3, w: .2, h: .25, P: 60 }, { x: .7, y: .7, w: .15, h: .2, P: 40 }], inlet: .5, outlet: .5, flowLpm: .5, lambda: .3, phi: .18 };
+let spec, C, genome, live = null, bio = null; const base = { par: null, serp: null };
+const ui = { mode: 'coletor', look: 'metal', mat: 'titanio', finish: 'jateado', env: 'studio' };
+const geo = { wall: 1.2, blend: 0.8, smooth: 3, portLen: 10, corner: 1.5, lift: 12, base: 1, voxel: 0.4 };
+let lastMesh = null;
+const MATS = { aluminio: { c: 0xd6d9dc, r: 0.34, m: 1, rho: 2.68, n: 'Alumínio', d: 'AlSi10Mg' }, cobre: { c: 0xe0936a, r: 0.3, m: 1, rho: 8.9, n: 'Cobre', d: 'CuCrZr' },
+  titanio: { c: 0xb4b6b9, r: 0.38, m: 1, rho: 4.43, n: 'Titânio', d: 'Ti6Al4V' }, inconel: { c: 0xa9a59c, r: 0.42, m: 1, rho: 8.19, n: 'Inconel', d: '718' }, resina: { c: 0xf1f1ee, r: 0.5, m: 0, rho: 1.15, n: 'Resina', d: 'SLA' } };
+const OPT = {
+  kind: [['placa', 'Placa fria'], ['camara', 'Câmara de foguete', 'regenerativa']],
+  mode: [['coletor', 'Coletor orgânico'], ['placa', 'Canais internos'], ['vasos', 'Vasos expostos']],
+  look: [['metal', 'Metal'], ['corte', 'Corte'], ['raiox', 'Raio X']],
+  mat: Object.entries(MATS).map(([k, v]) => [k, v.n, v.d]),
+  finish: [['jateado', 'Jateado'], ['camadas', 'Camadas de impressão'], ['liso', 'Liso']],
+  env: [['studio', 'Estúdio'], ['warehouse', 'Galpão'], ['workshop', 'Oficina'], ['city', 'Cidade']],
+};
+const FAB = [['wall', 'Parede', [0.8, 1, 1.2, 1.5, 2], 'mm'], ['blend', 'União orgânica', [0, 0.4, 0.8, 1.4, 2.2], 'mm'], ['smooth', 'Suavização', [0, 1, 2, 3, 5], 'passos'],
+  ['lift', 'Altura do coletor', [6, 9, 12, 16, 22], 'mm'], ['portLen', 'Portas', [6, 10, 15, 22], 'mm'], ['corner', 'Raio das bordas', [0.5, 1, 1.5, 2.2], 'mm'],
+  ['base', 'Base dos vasos', [0, 0.6, 1, 2], 'mm'], ['voxel', 'Resolução', [0.3, 0.4, 0.5, 0.6], 'mm']];
+
+// ---------- dropdowns ----------
+function dropdown(host, label, options, value, onPick, cls) {
+  const el = document.createElement('div'); el.className = 'dd' + (cls ? ' ' + cls : '');
+  const render = v => {
+    const cur = options.find(o => String(o[0]) === String(v)) || options[0];
+    el.innerHTML = `<button type="button" aria-haspopup="true">${label ? `<small>${esc(label)}</small>` : ''}${esc(cur[1].replace('Câmara de foguete', 'Câmara'))}</button><ul role="menu">${options.map(o => `<li><button type="button" role="menuitemradio" data-v="${esc(o[0])}" aria-checked="${String(o[0]) === String(v)}">${esc(o[1])}${o[2] ? `<small>${esc(o[2])}</small>` : ''}</button></li>`).join('')}</ul>`;
+  };
+  render(value);
+  el.addEventListener('click', e => {
+    const item = e.target.closest('li button');
+    if (item) { el.removeAttribute('data-open'); const o = options.find(x => String(x[0]) === item.dataset.v); render(o[0]); onPick(o[0]); return; }
+    if (e.target.closest('.dd > button')) { const open = el.hasAttribute('data-open'); closeAll(); if (!open) el.setAttribute('data-open', ''); }
+  });
+  el.set = v => render(v);
+  host.appendChild(el); return el;
+}
+const closeAll = () => document.querySelectorAll('.dd[data-open]').forEach(d => d.removeAttribute('data-open'));
+document.addEventListener('click', e => { if (!e.target.closest('.dd')) closeAll(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeAll(); });
+const DD = {};
+DD.kind = dropdown($('bar'), 'Peça', OPT.kind, 'placa', v => { $('txt').value = v === 'camara' ? 'Câmara de foguete de 5 kN com refrigeração regenerativa' : DEFAULT_TXT; submit(); });
+DD.mode = dropdown($('bar'), 'Forma', OPT.mode, ui.mode, v => { ui.mode = v; mesh(); });
+DD.look = dropdown($('bar'), 'Vista', OPT.look, ui.look, v => setLook(v));
+$('bar').appendChild(Object.assign(document.createElement('div'), { className: 'spacer' }));
+DD.mat = dropdown($('bar'), 'Material', OPT.mat, ui.mat, v => setMat(v), 'right');
+DD.finish = dropdown($('bar'), 'Acabamento', OPT.finish, ui.finish, v => { ui.finish = v; applyLook(); }, 'right');
+DD.env = dropdown($('bar'), 'Luz', OPT.env, ui.env, v => { ui.env = v; loadEnv(v); }, 'right');
+const DEFAULT_TXT = $('txt').value;
+const PRESETS = [['Inversor de motor', 'Placa de 140 x 90 mm com três IGBTs de 80 W enfileirados no meio, 1,2 L/min, priorize temperatura'],
+  ['Pacote de bateria', 'Placa 120 x 100 mm, quatro células de 25 W embaixo, entrada embaixo e saída em cima, prioridade baixa pressão'],
+  ['Processador no canto', 'Placa 80 x 60 mm com um processador de 150 W no canto superior direito, 0,8 L/min'],
+  ['Câmara de foguete 5 kN', 'Câmara de foguete de 5 kN com refrigeração regenerativa'],
+  ['Câmara de foguete 12 kN, cobre', 'motor de foguete de 12 kN em cobre, mostre cortado']];
+dropdown($('ddEx'), '', [['x', 'Exemplos'], ...PRESETS.map((p, i) => [i, p[0]])], 'x', v => { if (v === 'x') return; $('txt').value = PRESETS[v][1]; DDex.set('x'); submit(); }, 'right');
+const DDex = $('ddEx').firstChild;
+for (const [k, n, vals, u] of FAB) {
+  const row = document.createElement('div'); row.className = 'rowsel'; row.innerHTML = `<span>${n}</span>`; $('fab').appendChild(row);
+  DD[k] = dropdown(row, '', vals.map(v => [v, `${fmt(v, v % 1 ? (String(v).split('.')[1].length) : 0)} ${u}`]), geo[k], v => { geo[k] = +v; mesh(); }, 'right');
+}
+
+// ---------- text ----------
+const NUM = { um: 1, uma: 1, dois: 2, duas: 2, 'três': 3, tres: 3, quatro: 4, cinco: 5 };
+const nnum = s => s == null ? NaN : (NUM[s.toLowerCase()] ?? parseFloat(String(s).replace(',', '.')));
+function place(t) { let x = 0.5, y = 0.5; if (/esquerd/.test(t)) x = 0.2; if (/direit/.test(t)) x = 0.8; if (/superior|em cima|topo|acima|alto/.test(t)) y = 0.22; if (/inferior|embaixo|em baixo|abaixo|base/.test(t)) y = 0.78; return { x, y }; }
+function rocketSpec(kN) {
+  const s = Math.sqrt(kN / 5), g = { Rt: 11 * s, Rc: 22 * s, Re: 26 * s, Ln: 42 * s, Lcv: 28 * s }, L = g.Ln + g.Lcv + 40 * s;
+  const H = 2 * Math.PI * (g.Rt + 2.5), xt = g.Ln / L;
+  return { W: L / 1000, H: H / 1000, rocket: g, kN, inlet: 0.5, outlet: 0.5, flowLpm: Math.min(3, 2 * kN / 5), lambda: 0.3, phi: 0.2,
+    sources: [{ x: xt * 0.45, y: 0.5, w: xt * 0.8, h: 1, P: 100 * kN / 5 }, { x: xt, y: 0.5, w: 0.13, h: 1, P: 600 * kN / 5 }, { x: (1 + xt + 0.12) / 2, y: 0.5, w: 1 - xt - 0.14, h: 1, P: 300 * kN / 5 }] };
+}
+function localParse(text, cur) {
+  const t = text.toLowerCase(), tt = t.replace(/(\d),(\d)/g, '$1.$2'), changed = [], o = {};
+  let s = JSON.parse(JSON.stringify(cur || DEFAULT));
+  if (/foguete|propulsor|c[âa]mara de combust|tubeira|bocal|motor.{0,20}(l[íi]quid|combust)|regenerativ|aerospike/.test(t)) {
+    const k = tt.match(/(\d+(?:\.\d+)?)\s*kn/); s = rocketSpec(k ? Math.min(30, Math.max(1, +k[1])) : (cur && cur.rocket ? cur.kN : 5)); changed.push('câmara de foguete' + (k ? ` de ${k[1]} kN` : ''));
+  } else {
+    const dim = t.match(/(\d+(?:[.,]\d+)?)\s*(mm|cm)?\s*(?:x|×|por)\s*(\d+(?:[.,]\d+)?)\s*(mm|cm)?/);
+    if (dim) { const u = (dim[2] || dim[4]) === 'cm' ? 0.01 : 0.001; s = { ...s, rocket: undefined }; s.W = nnum(dim[1]) * u; s.H = nnum(dim[3]) * u; changed.push('dimensões'); }
+    const NOUN = '(?:chips?|fontes?|componentes?|transistores?|igbts?|mosfets?|c[ée]lulas?|processadores?|cpus?|gpus?|leds?|m[óo]dulos?|diodos?)';
+    const src = [];
+    for (const p of tt.split(/,|;|\. | e (?=um |uma |dois |duas |três |tres |quatro |cinco |outr)/)) {
+      const pw = p.match(/(\d+(?:\.\d+)?)\s*w\b/); if (!pw) continue;
+      const cm = p.match(new RegExp('\\b(um|uma|dois|duas|três|tres|quatro|cinco|\\d+)\\s+' + NOUN));
+      const n = Math.max(1, Math.min(5, cm ? nnum(cm[1]) : 1)), P = nnum(pw[1]), at = place(p);
+      for (let k = 0; k < n; k++) { const off = n > 1 ? (k - (n - 1) / 2) * Math.min(0.22, 0.7 / n) : 0; src.push({ x: Math.min(.88, Math.max(.12, at.x + off)), y: at.y, w: n > 2 ? .14 : .2, h: .24, P }); }
+    }
+    if (src.length) { s.sources = src; delete s.rocket; changed.push('fontes de calor'); }
+    if (/placa/.test(t) && cur && cur.rocket && !dim) { s = JSON.parse(JSON.stringify(DEFAULT)); changed.push('placa fria'); }
+  }
+  const fl = tt.match(/(\d+(?:\.\d+)?)\s*(l\/min|lpm|litros?)/); if (fl) { s.flowLpm = nnum(fl[1]); changed.push('vazão'); }
+  if (/mais (fluxo|vaz)/.test(t)) { s.flowLpm *= 1.5; changed.push('vazão'); } if (/menos (fluxo|vaz)/.test(t)) { s.flowLpm /= 1.5; changed.push('vazão'); }
+  const ph = t.match(/(\d+(?:[.,]\d+)?)\s*%/); if (ph && /canal|canais|área|volume/.test(t)) { s.phi = nnum(ph[1]) / 100; changed.push('área de canais'); }
+  if (/(prior|foco|mínim|menor|baixa).{0,25}press|press.{0,20}(baixa|mínima|menor)/.test(t)) { s.lambda = 3; changed.push('prioridade'); }
+  else if (/(prior|foco|mínim|menor).{0,25}temperat|temperat.{0,20}(mínima|menor|baixa)|mais fri/.test(t)) { s.lambda = 0.05; changed.push('prioridade'); }
+  else if (/equil/.test(t)) { s.lambda = 0.3; changed.push('prioridade'); }
+  const port = word => { const m = t.match(new RegExp(word + '[^,.;]{0,30}')); if (!m) return null; const q = m[0].split(/ e |sa[íi]da|entrada/).filter(Boolean)[0] || '';
+    if (/cima|topo|superior|alto/.test(q)) return 0.12; if (/baixo|inferior|base/.test(q)) return 0.88; if (/meio|centro/.test(q)) return 0.5; return null; };
+  const pi = port('entrada'), po = port('saída') ?? port('saida');
+  if (pi != null) { s.inlet = pi; changed.push('entrada'); } if (po != null) { s.outlet = po; changed.push('saída'); }
+  if (/vasos? expost|tubos? expost/.test(t)) o.mode = 'vasos'; if (/canais internos|placa fechada/.test(t)) o.mode = 'placa'; if (/coletor|ra[íi]z|org[âa]nic/.test(t)) o.mode = 'coletor';
+  if (/cobre/.test(t)) o.mat = 'cobre'; if (/alum/.test(t)) o.mat = 'aluminio'; if (/tit[âa]n/.test(t)) o.mat = 'titanio'; if (/resina/.test(t)) o.mat = 'resina'; if (/inconel|n[íi]quel/.test(t)) o.mat = 'inconel';
+  if (/corte|cortad|por dentro/.test(t)) o.look = 'corte'; if (/raio.?x|transparen/.test(t)) o.look = 'raiox';
+  const pw2 = t.match(/parede[^0-9]{0,12}(\d+(?:[.,]\d+)?)/); if (pw2) o.wall = nnum(pw2[1]);
+  const action = /evolu|otimiz|refin/.test(t) ? 'evolve' : changed.length ? 'grow' : 'none';
+  const understood = changed.length || Object.keys(o).length || action === 'evolve';
+  return { spec: clampSpec(s), action, ui: o, unknown: !understood, reply: changed.length ? 'Li ' + changed.join(', ') + '.' : (Object.keys(o).length ? 'Ajustei a peça.' : '') };
+}
+function clampSpec(s) {
+  const c = (v, a, b, d) => Number.isFinite(+v) ? Math.min(b, Math.max(a, +v)) : d;
+  s.W = c(s.W, .03, .3, .1); s.H = c(s.H, .3 * s.W, 1.3 * s.W, .6 * s.W);
+  const hmax = s.rocket ? 1 : .6;
+  s.sources = (Array.isArray(s.sources) ? s.sources : []).slice(0, 6).map(q => ({ x: c(q.x, .04, .96, .5), y: c(q.y, .04, .96, .5), w: c(q.w, .06, hmax, .2), h: c(q.h, .06, hmax, .2), P: c(q.P, 1, 3000, 50) }));
+  if (!s.sources.length) s.sources = [{ x: .5, y: .5, w: .2, h: .2, P: 50 }];
+  s.inlet = c(s.inlet, .05, .95, .5); s.outlet = c(s.outlet, .05, .95, .5); s.flowLpm = c(s.flowLpm, .1, 3, .5); s.lambda = c(s.lambda, .02, 5, .3); s.phi = c(s.phi, .08, .3, .18);
+  return s;
+}
+let sample = null;
+const PROMPT = (cur, u, text) => `Você controla o Murray, um gerador de peças de troca térmica impressas em 3D com canais de líquido que crescem como vasos.
+Faz dois tipos de peça. Placa fria plana, vista de cima, com o líquido entrando pela borda ESQUERDA e saindo pela DIREITA. E câmara de foguete com refrigeração regenerativa, pedida com {"rocketKN": empuxo em kN de 1 a 30}.
+Converta o pedido em português partindo do estado atual. Pode ser uma descrição completa ou um ajuste ("mais vazão", "entrada em cima", "priorize pressão", "faça em cobre", "mostre cortado", "parede de 1,5 mm").
+Estado físico atual ${JSON.stringify(cur.rocket ? { camara: true, kN: cur.kN } : cur)}
+Ajustes de peça atuais ${JSON.stringify(u)}
+Placa fria em "spec". W e H em metros (0.03 a 0.3, H entre 0.4*W e 1.2*W). sources lista de fontes de calor com x e y do centro em fração (0 esquerda ou topo, 1 direita ou base), w e h em fração (0.06 a 0.6), P em watts. inlet e outlet posição vertical das portas em fração (0 topo, 1 base). flowLpm vazão em L/min (0.1 a 3). lambda peso da pressão, 0.05 prioriza temperatura, 0.3 equilibra, 3 prioriza baixa pressão. phi fração de canais (0.08 a 0.3).
+Para câmara de foguete use "rocketKN" em vez de "spec". Para algo que não é placa fria nem câmara, diga em reply o que o Murray faz e use action "none".
+Peça em "ui", só o que mudar. mode "coletor", "placa" ou "vasos". mat "aluminio", "cobre", "titanio", "inconel" ou "resina". look "metal", "corte" ou "raiox". wall 0.8 a 2 mm. blend 0 a 2.2. lift 6 a 22.
+action "grow" se a física mudou, "evolve" se pedirem otimizar ou evoluir, "none" se só a peça ou a vista mudou.
+reply uma frase curta em português dizendo o que você fez, sem travessões e sem dois pontos.
+Pedido """${text}"""
+Responda só com JSON {"spec":{...} ou "rocketKN":n,"ui":{...},"action":"...","reply":"..."}.`;
+async function interpret(text) {
+  if (sample) {
+    try { const r = await sample.json(PROMPT(spec, { ...ui, ...geo }, text), { modelTier: 'quick' });
+      if (r) { const sp = r.rocketKN ? rocketSpec(Math.min(30, Math.max(1, +r.rocketKN))) : r.spec ? clampSpec(r.spec) : spec;
+        return { spec: sp, ui: r.ui || {}, action: r.action || 'grow', reply: r.reply || '', by: 'claude' }; }
+    } catch (e) { if (e && e.code === 'not_granted') sample = null; }
+  }
+  return { ...localParse(text, spec), by: 'local' };
+}
+
+// ---------- run ----------
+function grow(newSpec, evolve) {
+  spec = newSpec; C = X.buildCase(spec, 48); live = null; bio = null; base.par = base.serp = null;
+  DD.kind.set(spec.rocket ? 'camara' : 'placa');
+  if (!evolve || !genome) genome = X.design(WEIGHTS, spec).genome;
+  lastMesh = null; $('stats').innerHTML = '<span>Gerando a peça</span><span>…</span>'; $('sumPrint').textContent = ''; $('stlNote').textContent = '';
+  renderSpec(); renderPerf(); buildPreview();
+  if (wP) wP.terminate(); wP = new Worker(urlP); wP.onmessage = onPhys; const j = ++jobP;
+  if (wM) wM.terminate(); jobM++;
+  $('go').disabled = $('evolve').disabled = $('stl').disabled = true;
+  status(evolve ? 'Evoluindo' : 'Crescendo', true); phase(evolve ? 'Evoluindo a rede' : 'Crescendo os vasos');
+  showSolid(false);
+  if (evolve) wP.postMessage({ type: 'evolve', spec, start: genome, seed: Date.now() % 1e6, job: j });
+  else wP.postMessage({ type: 'grow', spec, genome, job: j });
+}
+function onPhys(ev) {
+  const d = ev.data; if (d.job !== jobP) return;
+  if (d.type === 'frame') { live = d; prog(d.f * 0.45); phase(`Crescendo os vasos, ${d.it + 1} de 30`); updatePreview(d); }
+  else if (d.type === 'prog') { const of = d.of || 9; prog(0.45 + 0.3 * d.n / of); phase(`Refinando, ${d.n} de ${of} variações`); status('Refinando', true); }
+  else if (d.type === 'done') { if (d.genome) genome = d.genome; bio = d; live = null; updatePreview(d); renderPerf(); $('go').disabled = $('evolve').disabled = false; mesh(); }
+  else if (d.type === 'base') { base[d.kind] = d; renderPerf(); }
+}
+let meshT = 0;
+function mesh(delay) {
+  if (!bio) return; clearTimeout(meshT);
+  meshT = setTimeout(() => {
+    if (wM) wM.terminate(); wM = new Worker(urlM); const j = ++jobM;
+    status('Gerando o sólido', true); phase('Materializando o sólido 3D'); prog(0.8); $('stl').disabled = true;
+    wM.onmessage = ev => { if (ev.data.job !== jobM) return; showMesh(ev.data); prog(1); status('Pronto'); phase(''); $('stl').disabled = false; setTimeout(() => prog(0), 700); };
+    wM.postMessage({ spec, w: bio.w, opts: { mode: ui.mode, ...geo, voxel: spec.rocket ? Math.max(0.45, geo.voxel) : geo.voxel, q: bio.q }, job: j });
+  }, delay || 0);
+}
+
+// ---------- panel ----------
+function renderSpec() {
+  let items;
+  if (spec.rocket) { const g = spec.rocket; items = [`${fmt(spec.kN, 0)} kN`, `garganta Ø ${fmt(2 * g.Rt, 0)} mm`, `câmara Ø ${fmt(2 * g.Rc, 0)} mm`, `${fmt(spec.W * 1000, 0)} mm de comprimento`, `${fmt(spec.flowLpm, 1)} L/min de refrigerante`, 'carga térmica de demonstração'];
+    $('sumSpec').textContent = `câmara ${fmt(spec.kN, 0)} kN`; }
+  else { const P = spec.sources.reduce((a, s) => a + s.P, 0), pos = v => v < .33 ? 'em cima' : v > .66 ? 'embaixo' : 'no meio';
+    const pr = spec.lambda < .15 ? 'prioriza temperatura' : spec.lambda > 1.5 ? 'prioriza baixa pressão' : 'equilíbrio';
+    items = [`${fmt(spec.W * 1000, 0)} × ${fmt(spec.H * 1000, 0)} mm`, `${spec.sources.length} fonte${spec.sources.length > 1 ? 's' : ''}, ${fmt(P, 0)} W`, `${fmt(spec.flowLpm, 2)} L/min`, `entrada ${pos(spec.inlet)}`, `saída ${pos(spec.outlet)}`, pr, `${fmt(spec.phi * 100, 0)}% de canais`];
+    $('sumSpec').textContent = `${fmt(spec.W * 1000, 0)} × ${fmt(spec.H * 1000, 0)} mm`; }
+  $('chips').innerHTML = items.map(s => `<span>${esc(s)}</span>`).join('');
+}
+function renderPerf() {
+  const m = bio && bio.m;
+  $('kT').innerHTML = m ? fmt(m.Tmax) + '<small>°C</small>' : '–'; $('kP').innerHTML = m ? fmt(m.dpkPa, 2) + '<small>kPa</small>' : '–';
+  const rows = [['Murray', m], ['Paralelos', base.par && base.par.m], ['Serpentina', base.serp && base.serp.m]];
+  const mx = Math.max(1, ...rows.map(r => r[1] ? r[1].Tmax : 0));
+  $('cmp').innerHTML = rows.map(([n, v], i) => `<div class="r ${i ? '' : 'me'}"><span>${n}</span><div class="b"><i style="width:${v ? (v.Tmax / mx * 100).toFixed(1) : 0}%"></i></div><span class="n">${v ? fmt(v.Tmax) + ' °C' : '…'}</span></div>`).join('');
+  const best = [base.par, base.serp].filter(b => b && b.m).sort((a, b) => a.m.J - b.m.J)[0];
+  if (m && best && base.par && base.serp) {
+    const dT = (1 - m.Tmax / best.m.Tmax) * 100, dJ = (1 - m.J / best.m.J) * 100;
+    $('sumPerf').textContent = dT >= 0 ? `${fmt(dT, 0)}% mais frio` : '';
+    $('verdict').innerHTML = dJ >= 0 ? `Pico <b>${fmt(Math.abs(dT))}% ${dT >= 0 ? 'menor' : 'maior'}</b> e custo total <b>${fmt(dJ)}% menor</b> que o melhor projeto convencional otimizado, com a mesma vazão e a mesma área de canais.`
+      : `Aqui o melhor convencional ainda vence por ${fmt(-dJ)}% no custo total. Use Evoluir mais.`;
+  } else { $('verdict').textContent = m ? 'Medindo os projetos convencionais…' : ''; $('sumPerf').textContent = ''; }
+}
+function renderStats() {
+  if (!lastMesh) return; const q = lastMesh.quality, M = MATS[ui.mat], b = lastMesh.bounds;
+  const dims = b.wrapped ? `${fmt(b.W + 2 * b.portLen, 0)} mm de comprimento` : `${fmt(b.W + 2 * b.portLen, 0)} × ${fmt(b.H, 0)} × ${fmt(b.T, 1)} mm`;
+  $('stats').innerHTML = [['Dimensões', dims], ['Triângulos', q.triangles.toLocaleString('pt-BR')], ['Volume', fmt(lastMesh.volume / 1000, 1) + ' cm³'], ['Massa em ' + M.n.toLowerCase(), fmt(lastMesh.volume / 1000 * M.rho, 0) + ' g'],
+    ['Malha', q.nonManifoldOrOpen === 0 ? '<span class="ok">fechada, pronta</span>' : `${q.nonManifoldOrOpen.toLocaleString('pt-BR')} arestas, o fatiador corrige`]].map(([a, c]) => `<span>${a}</span><span>${c}</span>`).join('');
+  $('sumPrint').textContent = fmt(lastMesh.volume / 1000 * M.rho, 0) + ' g';
+}
+function setLook(l) { ui.look = l; DD.look.set(l); $('cutbox').classList.toggle('on', l === 'corte'); applyLook(); }
+function setMat(k) { ui.mat = k; DD.mat.set(k); applyLook(); renderStats(); }
+
+// ---------- 3D ----------
+const glc = $('gl'), renderer = new THREE.WebGLRenderer({ canvas: glc, antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setClearColor(0, 0); renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1)); renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.localClippingEnabled = true;
+const scene = new THREE.Scene(), pmrem = new THREE.PMREMGenerator(renderer);
+const envCache = {};
+function b64buf(uri) { const s = atob(uri.split(',')[1]), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u.buffer; }
+function loadEnv(k) {
+  try {
+    if (!envCache[k]) {
+      const d = new THREE.EXRLoader().setDataType(THREE.HalfFloatType).parse(b64buf(ASSETS.hdri[k]));
+      const t = new THREE.DataTexture(d.data, d.width, d.height, d.format, d.type); t.encoding = THREE.LinearEncoding; t.minFilter = t.magFilter = THREE.LinearFilter; t.generateMipmaps = false; t.flipY = false; t.needsUpdate = true;
+      t.mapping = THREE.EquirectangularReflectionMapping; envCache[k] = pmrem.fromEquirectangular(t).texture; t.dispose();
+    }
+    scene.environment = envCache[k];
+  } catch (e) { console.warn('hdri', e); }
+}
+loadEnv(ui.env);
+const NORMALS = {};
+for (const [k, uri] of Object.entries(ASSETS.normals)) { const img = new Image(); const t = new THREE.Texture(img); img.onload = () => { t.needsUpdate = true; }; img.src = uri; t.wrapS = t.wrapT = THREE.RepeatWrapping; NORMALS[k] = t; }
+const cam = new THREE.PerspectiveCamera(32, 1, 1, 5000); cam.position.set(90, 120, 170);
+const ctl = new THREE.OrbitControls(cam, glc); ctl.enableDamping = true; ctl.autoRotate = true; ctl.autoRotateSpeed = 0.5;
+glc.addEventListener('pointerdown', () => { ctl.autoRotate = false; });
+const sun = new THREE.DirectionalLight(0xffffff, 1.1); sun.position.set(60, 160, 80); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -150, right: 150, top: 150, bottom: -150, near: 1, far: 600 }); scene.add(sun);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(1500, 1500), new THREE.ShadowMaterial({ opacity: 0.14 })); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+const holder = new THREE.Group(); holder.rotation.x = -Math.PI / 2; scene.add(holder);
+const clip = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);
+const front = new THREE.MeshStandardMaterial({ color: MATS.titanio.c, metalness: 1, roughness: .38 });
+const back = new THREE.MeshStandardMaterial({ color: 0x2c3230, metalness: 0.2, roughness: 0.7, side: THREE.BackSide });
+const xray = new THREE.MeshBasicMaterial({ color: 0x0a7d68, transparent: true, opacity: 0.09, depthWrite: false, side: THREE.DoubleSide });
+let meshF = null, meshB = null, fade = 0;
+
+// live preview: the plate or chamber surface with its heat map, and the vessels growing on it
+const preview = new THREE.Group(); holder.add(preview);
+const heatTex = new THREE.CanvasTexture($('heat')); heatTex.encoding = THREE.sRGBEncoding;
+const surfMat = new THREE.MeshBasicMaterial({ map: heatTex, side: THREE.DoubleSide, transparent: true, opacity: 0.92 });
+const vesselMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95 });
+let surf = null, vessels = null;
+function toWorld(xmm, ymm, lift) { // plate coordinates -> preview space (same frame as the solid)
+  const g = spec.rocket, W = spec.W * 1000, H = spec.H * 1000;
+  if (!g) return [xmm - W / 2, ymm - H / 2, 4.4 + lift];
+  const r = G.nozzleProfile(g)(Math.min(W, Math.max(0, xmm))) + 2.2 + lift, th = ymm / H * 2 * Math.PI, R0 = g.Re + 20;
+  return [xmm - W / 2, Math.cos(th) * r, R0 + Math.sin(th) * r];
+}
+function buildPreview() {
+  for (const o of [surf, vessels]) if (o) { preview.remove(o); o.geometry.dispose(); }
+  const W = spec.W * 1000, H = spec.H * 1000, nu = spec.rocket ? 80 : 2, nv = spec.rocket ? 64 : 2, pos = [], uv = [], idx = [];
+  for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) { const x = i / nu * W, y = j / nv * H; pos.push(...toWorld(x, y, spec.rocket ? -2.2 : 0)); uv.push(i / nu, 1 - j / nv); }
+  for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = j * (nu + 1) + i; idx.push(a, a + 1, a + nu + 2, a, a + nu + 2, a + nu + 1); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+  surf = new THREE.Mesh(g, surfMat); preview.add(surf);
+  vessels = new THREE.LineSegments(new THREE.BufferGeometry(), vesselMat); preview.add(vessels);
+  preview.visible = true; surfMat.opacity = 0.92; vesselMat.opacity = 0.95;
+  holder.position.y = spec.rocket ? 0 : 0; frame(preview);
+}
+function updatePreview(d) {
+  if (!vessels) return; const dxm = C.dx * 1000, pts = [];
+  for (let e = 0; e < C.E; e++) { if (d.w[e] <= C.wmin * 0.5) continue; const a = C.eA[e], b = C.eB[e];
+    pts.push(...toWorld((a % C.nx + .5) * dxm, ((a / C.nx | 0) + .5) * dxm, 0.6), ...toWorld((b % C.nx + .5) * dxm, ((b / C.nx | 0) + .5) * dxm, 0.6)); }
+  vessels.geometry.dispose(); vessels.geometry = new THREE.BufferGeometry(); vessels.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+}
+function showSolid(on) { if (meshF) { meshF.visible = on; meshB.visible = on && ui.look === 'corte'; } }
+function boxUV(g, scale) { // box projection so the surface finish tiles over any shape
+  const p = g.attributes.position.array, n = g.attributes.normal.array, uv = new Float32Array(p.length / 3 * 2);
+  for (let i = 0, k = 0; i < p.length; i += 3, k += 2) { const ax = Math.abs(n[i]), ay = Math.abs(n[i + 1]), az = Math.abs(n[i + 2]);
+    if (az >= ax && az >= ay) { uv[k] = p[i] / scale; uv[k + 1] = p[i + 1] / scale; } else if (ax >= ay) { uv[k] = p[i + 1] / scale; uv[k + 1] = p[i + 2] / scale; } else { uv[k] = p[i] / scale; uv[k + 1] = p[i + 2] / scale; } }
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+}
+function showMesh(d) {
+  lastMesh = d;
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(d.positions, 3)); g.setIndex(new THREE.BufferAttribute(d.indices, 1)); g.computeVertexNormals();
+  if (spec.rocket) { g.translate(-d.bounds.W / 2, -spec.H * 1000 / 2, -(d.bounds.T / 2) + spec.rocket.Re + 20); } else g.translate(-d.bounds.W / 2, -d.bounds.H / 2, 0);
+  boxUV(g, 9);
+  for (const m of [meshF, meshB]) if (m) { holder.remove(m); m.geometry.dispose(); }
+  meshF = new THREE.Mesh(g, front); meshB = new THREE.Mesh(g, back); meshF.castShadow = true; holder.add(meshF, meshB);
+  g.computeBoundingBox(); holder.position.y = -g.boundingBox.min.z; holder.updateMatrixWorld(true);
+  fade = 1; setTimeout(() => { fade = 0; preview.visible = false; }, 700); applyLook(); renderStats(); frame(meshF);
+}
+let framedKey = '';
+function frame(obj) {
+  holder.updateMatrixWorld(true); const key = (spec.rocket ? 'r' + spec.kN : 'p') + spec.W + spec.H; if (framedKey === key && obj === preview) return;
+  if (obj !== preview && framedKey === key + 'm') return;
+  const bs = new THREE.Box3().setFromObject(obj).getBoundingSphere(new THREE.Sphere()); if (!isFinite(bs.radius) || bs.radius <= 0) return;
+  const dist = bs.radius / Math.sin(THREE.MathUtils.degToRad(cam.fov / 2)) * 0.82, dir = new THREE.Vector3(0.48, 0.62, 0.62).normalize();
+  ctl.target.copy(bs.center); cam.position.copy(bs.center).addScaledVector(dir, dist); framedKey = obj === preview ? key : key + 'm';
+}
+function applyLook() {
+  const M = MATS[ui.mat]; front.color.setHex(M.c); front.metalness = M.m; front.roughness = M.r;
+  const nm = NORMALS[ui.finish]; front.normalMap = nm || null; if (nm) front.normalScale.set(ui.finish === 'camadas' ? 0.35 : 0.5, ui.finish === 'camadas' ? 0.35 : 0.5);
+  const cut = ui.look === 'corte', xr = ui.look === 'raiox';
+  clip.constant = worldCut(+$('cut').value); front.clippingPlanes = back.clippingPlanes = cut ? [clip] : [];
+  front.needsUpdate = back.needsUpdate = true;
+  if (meshF) { meshF.material = xr ? xray : front; meshB.visible = cut && meshF.visible; meshF.castShadow = !xr; }
+}
+function worldCut(f) { if (!meshF) return 0; const bb = new THREE.Box3().setFromObject(meshF); return bb.min.y + (bb.max.y - bb.min.y) * f; }
+$('cut').oninput = () => { clip.constant = worldCut(+$('cut').value); };
+function size() { const r = glc.getBoundingClientRect(); renderer.setSize(r.width, r.height, false); cam.aspect = r.width / r.height; cam.updateProjectionMatrix(); }
+new ResizeObserver(size).observe(glc);
+(function loop() {
+  requestAnimationFrame(loop); ctl.update(); drawInset();
+  if (fade > 0 && meshF) { if (fade < 0.1) fade = 0; fade = Math.max(0, fade - 0.09); surfMat.opacity = 0.92 * fade; vesselMat.opacity = 0.95 * fade; preview.visible = fade > 0; meshF.visible = true; if (ui.look === 'corte') meshB.visible = true; }
+  renderer.render(scene, cam);
+})();
+
+// ---------- heat map (inset and live texture) ----------
+const hc = $('heat'), hx = hc.getContext('2d'), off = document.createElement('canvas'), ox = off.getContext('2d');
+const STOPS = [[0, [11, 26, 20]], [0.3, [19, 74, 61]], [0.6, [201, 138, 46]], [0.82, [255, 91, 58]], [1, [255, 231, 218]]], LUT = new Uint8Array(768);
+for (let i = 0; i < 256; i++) { const t = i / 255; let k = 0; while (k < 3 && t > STOPS[k + 1][0]) k++; const [a, ca] = STOPS[k], [b, cb] = STOPS[k + 1], f = (t - a) / (b - a); for (let c = 0; c < 3; c++) LUT[i * 3 + c] = ca[c] + (cb[c] - ca[c]) * f; }
+let lastDrawn = null;
+function drawInset() {
+  const d = live || bio; if (!C || !d || d === lastDrawn) return; lastDrawn = d;
+  const W = hc.width, H = hc.height; hx.fillStyle = '#0b1a14'; hx.fillRect(0, 0, W, H);
+  const cw = W / C.nx, ch = H / C.ny;
+  let mx = 0; for (const v of d.Ts) mx = Math.max(mx, v);
+  off.width = C.nx; off.height = C.ny; const img = ox.createImageData(C.nx, C.ny);
+  for (let i = 0; i < C.N; i++) { const k = Math.min(255, Math.max(0, Math.round(d.Ts[i] / (mx || 1) * 255))) * 3; img.data[4 * i] = LUT[k]; img.data[4 * i + 1] = LUT[k + 1]; img.data[4 * i + 2] = LUT[k + 2]; img.data[4 * i + 3] = 255; }
+  ox.putImageData(img, 0, 0); hx.imageSmoothingEnabled = true; hx.drawImage(off, 0, 0, W, H);
+  hx.strokeStyle = 'rgba(230,255,246,.95)'; hx.lineCap = 'round';
+  for (let e = 0; e < C.E; e++) { const w = d.w[e]; if (w <= C.wmin * 0.5) continue; const a = C.eA[e], b = C.eB[e];
+    hx.lineWidth = Math.max(0.7, Math.min(cw, ch) * 0.8 * w / C.wmax); hx.beginPath(); hx.moveTo((a % C.nx + .5) * cw, ((a / C.nx | 0) + .5) * ch); hx.lineTo((b % C.nx + .5) * cw, ((b / C.nx | 0) + .5) * ch); hx.stroke(); }
+  heatTex.needsUpdate = true;
+  $('insetT').textContent = live ? `iteração ${live.it + 1} de 30` : `pico ${fmt(mx)} °C`;
+}
+
+// ---------- input ----------
+$('cmd').onsubmit = e => { e.preventDefault(); submit(); };
+$('txt').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } };
+async function submit() {
+  const text = $('txt').value.trim(); if (!text) return; $('go').disabled = true; $('say').className = ''; $('say').textContent = 'Lendo o pedido…';
+  const r = await interpret(text);
+  if (r.unknown) {
+    $('say').className = 'warn'; $('say').innerHTML = '<b>Não entendi</b> ' + esc('O Murray gera placas frias com fontes de calor e câmaras de foguete com refrigeração regenerativa. Tente "placa de 120 x 80 mm com dois chips de 50 W" ou "câmara de foguete de 5 kN".');
+    $('go').disabled = !bio; return;
+  }
+  $('say').innerHTML = `<b>${r.by === 'claude' ? 'Claude' : 'Leitor local'}</b> ` + esc(r.reply || 'Especificação atualizada.');
+  const u = r.ui || {}; let remesh = false;
+  if (u.mat && MATS[u.mat]) setMat(u.mat); if (u.look) setLook(u.look);
+  for (const k of Object.keys(geo)) if (u[k] != null && Number.isFinite(+u[k])) { geo[k] = +u[k]; DD[k] && DD[k].set(geo[k]); remesh = true; }
+  if (['placa', 'vasos', 'coletor'].includes(u.mode) && u.mode !== ui.mode) { ui.mode = u.mode; DD.mode.set(ui.mode); remesh = true; }
+  if (r.action === 'grow') grow(r.spec); else if (r.action === 'evolve') grow(r.spec, true); else { $('go').disabled = false; if (remesh) mesh(); }
+}
+$('evolve').onclick = () => spec && grow(spec, true);
+let downloads = null;
+$('stl').onclick = async () => {
+  if (!lastMesh) return;
+  const name = spec.rocket ? `murray_camara_${Math.round(spec.kN)}kN_${ui.mode}.stl` : `murray_${ui.mode}_${Math.round(spec.W * 1000)}x${Math.round(spec.H * 1000)}mm.stl`;
+  const data = new Blob([G.stl({ positions: lastMesh.positions, indices: lastMesh.indices })]);
+  if (!downloads) {
+    try { const a = document.createElement('a'); a.href = URL.createObjectURL(data); a.download = name; document.body.appendChild(a); a.click(); a.remove(); $('stlNote').textContent = 'STL baixado, em milímetros.'; }
+    catch (e) { $('stlNote').textContent = 'Não foi possível baixar aqui.'; } return;
+  }
+  try { await downloads.save({ filename: name, data }); $('stlNote').textContent = 'STL salvo, em milímetros.'; }
+  catch (e) { $('stlNote').textContent = e && e.code === 'declined' ? 'Download cancelado.' : 'Não foi possível salvar aqui.'; }
+};
+const S = RESULTS && RESULTS.summary;
+if (S) $('modelNote').textContent = `O projetista foi treinado com ${S.model.trainRows.toLocaleString('pt-BR')} crescimentos simulados de ${S.model.trainPlates} placas. Em ${S.nTest} placas de teste nunca vistas, com uma geração de refino, venceu o melhor projeto convencional otimizado em ${fmt(S.refined.winPct, 0)}% delas, com mediana de ${fmt(S.refined.dTmaxMed, 0)}% menos pico térmico. A física é 2D reduzida. Na câmara de foguete a parede é simulada planificada e com carga térmica de demonstração, então os números servem para comparar projetos, não para dimensionar um motor. Iluminação HDRI e mapas de acabamento do Poly Haven e do pmndrs, em domínio público.`;
+try { if (window.claude && window.claude.use) { window.claude.use('sample').then(s => { sample = s; }).catch(() => {}); window.claude.use('downloads').then(d => { downloads = d; }).catch(() => {}); } } catch (e) {}
+grow(DEFAULT);
+}
+</script>
+</body>
+</html>

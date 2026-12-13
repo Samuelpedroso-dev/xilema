@@ -197,9 +197,9 @@
         for (let i = 0; i < NX; i++) { const x = X0 + i * h, id = idx(i, j, k);
           const bossA = cylX(x, y, z, -o.portLen, 1, yIn, zIn, bossR), bossB = cylX(x, y, z, W - 1, W + o.portLen, yOut, zOut, bossR);
           let solid;
-          if (o.mode === 'placa') solid = smin(smin(roundBox(x, y, z, 0, W, 0, H, 0, T, Math.min(o.corner, T / 2 - 0.05)), bossA, 1.2), bossB, 1.2);
-          else if (coletor) solid = smin(smin(smin(roundBox(x, y, z, 0, W, 0, H, 0, T, Math.min(o.corner, T / 2 - 0.05)), outer[id], kb * 1.5), bossA, kb), bossB, kb);
-          else { solid = smin(smin(outer[id], bossA, kb), bossB, kb); if (o.base > 0) solid = smin(solid, roundBox(x, y, z, -0.5, W + 0.5, -0.5, H + 0.5, 0, o.base, 0.4), kb); }
+          if (o.mode === 'placa') solid = smin(smin(roundBox(x, y, z, 0, W, o.wrap ? -50 : 0, o.wrap ? H + 50 : H, 0, T, Math.min(o.corner, T / 2 - 0.05)), bossA, 1.2), bossB, 1.2);
+          else if (coletor) solid = smin(smin(smin(roundBox(x, y, z, 0, W, o.wrap ? -50 : 0, o.wrap ? H + 50 : H, 0, T, Math.min(o.corner, T / 2 - 0.05)), outer[id], kb * 1.5), bossA, kb), bossB, kb);
+          else { solid = smin(smin(outer[id], bossA, kb), bossB, kb); if (o.base > 0) solid = smin(solid, roundBox(x, y, z, -0.5, W + 0.5, o.wrap ? -50 : -0.5, o.wrap ? H + 50 : H + 0.5, 0, o.base, 0.4), kb); }
           // open the ports: bore runs past the boss ends
           F[id] = Math.max(solid, -bore[id]);
         }
@@ -213,7 +213,36 @@
         F[id] = 0.4 * G[id] + 0.1 * (G[id - 1] + G[id + 1] + G[id - NX] + G[id + NX] + G[id - NX * NY] + G[id + NX * NY]);
       }
     }
-    const mesh = surfaceNets(F, NX, NY, NZ, h, [X0, Y0, Z0]);
+    let mesh;
+    if (o.wrap) {
+      // roll the plate around the engine axis: plate x = axis, plate y = arc length, plate z = distance out from the hot wall
+      const prof = o.wrap.profile, hw = o.wrap.voxel || Math.max(h, 0.45);
+      let Rmax = 0; for (let x = -o.portLen; x <= W + o.portLen; x += 1) Rmax = Math.max(Rmax, prof(Math.min(W, Math.max(0, x))));
+      const Rout = Rmax + (zTop - zBot) + 3 * hw + 2;
+      const AX0 = X0, ANX = Math.ceil((NX - 1) * h / hw) + 1, AN = Math.ceil(2 * Rout / hw) + 1;
+      const G = new Float32Array(ANX * AN * AN);
+      const sample = (x, y, z) => {
+        const fi = (x - X0) / h, fj = (y - Y0) / h, fk = (z - Z0) / h;
+        if (fi < 0 || fj < 0 || fk < 0 || fi >= NX - 1 || fj >= NY - 1 || fk >= NZ - 1) return 1;
+        const i = fi | 0, j = fj | 0, k = fk | 0, a = fi - i, b = fj - j, c = fk - k;
+        const g = (ii, jj, kk) => F[((k + kk) * NY + j + jj) * NX + i + ii];
+        return (((g(0, 0, 0) * (1 - a) + g(1, 0, 0) * a) * (1 - b) + (g(0, 1, 0) * (1 - a) + g(1, 1, 0) * a) * b) * (1 - c)
+              + ((g(0, 0, 1) * (1 - a) + g(1, 0, 1) * a) * (1 - b) + (g(0, 1, 1) * (1 - a) + g(1, 1, 1) * a) * b) * c);
+      };
+      for (let kz = 0; kz < AN; kz++) { const Z = -Rout + kz * hw;
+        for (let jy = 0; jy < AN; jy++) { const Y = -Rout + jy * hw, rho = Math.hypot(Y, Z);
+          let th = Math.atan2(Z, Y); if (th < 0) th += 2 * Math.PI; const v = th / (2 * Math.PI) * H;
+          for (let ix = 0; ix < ANX; ix++) { const x = AX0 + ix * hw, r = prof(Math.min(W, Math.max(0, x)));
+            G[(kz * AN + jy) * ANX + ix] = sample(x, v, rho - r); } } }
+      mesh = surfaceNets(G, ANX, AN, AN, hw, [AX0, -Rout, -Rout]);
+      // re-centre so the part lies like the plate parts: axis along x, centred on the plate footprint
+      const P = mesh.positions; for (let n = 0; n < P.length; n += 3) { P[n + 1] += H / 2; P[n + 2] += Rout; }
+      mesh.bounds = { W, H: 2 * Rout, T: 2 * Rout, portLen: o.portLen, wrapped: true };
+      mesh.volume_mm3 = 0; for (let n = 0; n < G.length; n++) if (G[n] < 0) mesh.volume_mm3 += hw * hw * hw;
+      mesh.grid = [ANX, AN, AN];
+      return mesh;
+    }
+    mesh = surfaceNets(F, NX, NY, NZ, h, [X0, Y0, Z0]);
     mesh.bounds = { W, H, T: o.mode === 'placa' ? T : zTop, portLen: o.portLen };
     mesh.grid = [NX, NY, NZ]; if (o.debug) { mesh.F = F; mesh.org = [X0, Y0, Z0]; mesh.h = h; }
     // printable-volume estimate
@@ -295,6 +324,15 @@
     }
     return best;
   }
-  const api = { build, buildClean, stl, check, polylines };
+  // chamber contour along the axis (x from nozzle exit to injector), all in mm
+  function nozzleProfile(g) {
+    const { Re, Rt, Rc, Ln, Lcv } = g;
+    return x => {
+      if (x <= Ln) { const t = x / Ln; return Rt + (Re - Rt) * Math.pow(1 - t, 1.6); }
+      if (x <= Ln + Lcv) { const t = (x - Ln) / Lcv; return Rt + (Rc - Rt) * (0.5 - 0.5 * Math.cos(Math.PI * t)); }
+      return Rc;
+    };
+  }
+  const api = { build, buildClean, stl, check, polylines, nozzleProfile };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.XILEMA_GEO = api;
 })(typeof window !== 'undefined' ? window : globalThis);
