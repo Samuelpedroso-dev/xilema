@@ -4,7 +4,22 @@ Gerador bioinspirado de peças de troca térmica. Você descreve em texto uma pl
 
 O nome vem da lei de Murray, que define como os vasos se ramificam na natureza e dá o raio de cada ramo dos coletores.
 
-Site em `index.html`, um arquivo só, sem build.
+Este repositório tem duas partes.
+
+* **Motor em Python**, em `src/murray`. É o motor de produção, com o núcleo geométrico PicoGK e saída de alta resolução.
+* **Demonstração no navegador**, em `index.html` e `web/`. Roda tudo no cliente em baixa resolução e está publicada em murray gen ponto vercel ponto app.
+
+O plano completo do projeto está em `BIBLIA.md`. O andamento de cada fase fica em `docs/`.
+
+## Uso do motor
+
+```bash
+uv venv && uv pip install -e ".[dev]"
+murray plate --mode coletor --voxel 0.15 --out placa.stl
+pytest -q
+```
+
+O comando gera a placa de referência, compara com os projetos convencionais otimizados e grava o STL junto com um relatório em JSON.
 
 ## Como funciona
 
@@ -36,8 +51,7 @@ A iluminação HDRI vem do Poly Haven e os mapas de acabamento do pacote pmndrs 
 
 ## Pastas
 
-* `src` tem o motor físico e generativo (`engine.js`), a geometria 3D (`geo.js`) e o código da página.
-* `treino` tem a geração do dataset, o treino do modelo de custo e a avaliação.
-* `dados` tem o dataset, os pesos treinados e os resultados da avaliação.
-
-Para regenerar a página, rode `python3 build3.py` dentro de `src`, com os pesos em `dados`.
+* `src/murray` tem o motor em Python, com especificação, física, morfogênese, baselines, IA, geometria e linha de comando.
+* `web` tem o motor em JavaScript da demonstração e o código da página.
+* `experiments/v0` tem a geração do dataset, o treino do modelo de custo, a avaliação e os dados da versão 0.
+* `tests` tem os testes de paridade com a versão 0 e de geometria.

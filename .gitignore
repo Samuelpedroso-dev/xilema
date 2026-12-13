@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.venv/
+*.stl
+!tests/golden/*.stl
+.pytest_cache/
+.ruff_cache/
